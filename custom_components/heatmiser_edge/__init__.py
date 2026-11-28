@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import logging
 import asyncio
+from contextlib import AsyncExitStack
 from datetime import timedelta
 from modbus_connection import ModbusError, ModbusTcpParams
 from homeassistant.components.modbus import async_get_unit
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.const import Platform, CONF_HOST, CONF_PORT
 import voluptuous as vol
 from homeassistant.helpers import device_registry as dr
@@ -46,6 +47,95 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # TODO: Add service to force register to be refreshed
     # TODO: Add service to bulk write to multiple registers at once
     
+    def schedule_devices(device_ids):
+        if not isinstance(device_ids, list) or not device_ids or any(
+            not isinstance(device_id, str) or not device_id for device_id in device_ids
+        ) or len(set(device_ids)) != len(device_ids):
+            raise ServiceValidationError("Provide a non-empty list of distinct devices")
+        registry = dr.async_get(hass)
+        devices = []
+        for device_id in device_ids:
+            device = registry.async_get(device_id)
+            if device is None:
+                raise ServiceValidationError(f"Device {device_id} not found")
+            store = _store_for_device(hass, device)
+            if store.device_type not in (DEVICE_TYPE_THERMOSTAT, DEVICE_TYPE_TIMER):
+                raise ServiceValidationError(f"Device {device_id} has not been read yet")
+            devices.append((device, store))
+        if len({store.device_type for _, store in devices}) != 1:
+            raise ServiceValidationError("Thermostats and timers cannot be grouped together")
+        return devices
+
+    async def get_schedules(call: ServiceCall) -> dict:
+        """Return cached schedule and status values without contacting devices."""
+        devices = schedule_devices(call.data.get("devices"))
+        result = []
+        for device, store in devices:
+            end = 218 if store.device_type == DEVICE_TYPE_THERMOSTAT else 162
+            result.append({
+                "device": device.id,
+                "name": device.name_by_user or device.name or store.name,
+                "type": "thermostat" if store.device_type == DEVICE_TYPE_THERMOSTAT else "timer",
+                "mode": store.registers[28],
+                "registers": store.registers[50:end],
+                "temperature": store.registers[2] / 10 if store.device_type == DEVICE_TYPE_THERMOSTAT else None,
+                "relay": store.registers[1],
+                "power": store.registers[7 if store.device_type == DEVICE_TYPE_THERMOSTAT else 2],
+                "accessible": store.accessible,
+                "pending": bool(store.pending_schedule),
+            })
+        return {"devices": result}
+
+    async def stage_schedules(call: ServiceCall) -> None:
+        """Atomically stage validated, unchanged schedule registers in the cache."""
+        updates = call.data.get("updates")
+        if not isinstance(updates, list) or not updates or any(not isinstance(item, dict) for item in updates):
+            raise ServiceValidationError("Provide schedule updates for at least one device")
+        devices = schedule_devices([item.get("device") for item in updates])
+        async with AsyncExitStack() as stack:
+            for _, store in sorted(devices, key=lambda item: item[0].id):
+                await stack.enter_async_context(store._update_lock)
+            validated = []
+            for update, (device, store) in zip(updates, devices):
+                changes = update.get("changes")
+                if not isinstance(changes, list):
+                    raise ServiceValidationError(f"Invalid changes for {device.id}")
+                if type(update.get("expected_mode")) is not int or update["expected_mode"] != store.registers[28]:
+                    raise ServiceValidationError(f"Schedule mode for {device.name or device.id} changed since it was loaded")
+                staged = {}
+                end = 218 if store.device_type == DEVICE_TYPE_THERMOSTAT else 162
+                for change in changes:
+                    if not isinstance(change, dict):
+                        raise ServiceValidationError("Invalid schedule change")
+                    address, value, expected = (change.get(key) for key in ("register", "value", "expected"))
+                    if (type(address) is not int or not 50 <= address < end
+                            or type(value) is not int or not 0 <= value <= 65535
+                            or type(expected) is not int or address in staged):
+                        raise ServiceValidationError(f"Invalid schedule register change for {device.id}")
+                    if store.registers[address] != expected:
+                        raise ServiceValidationError(
+                            f"Schedule for {device.name or device.id} changed since it was loaded; reload before applying"
+                        )
+                    staged[address] = value
+                validated.append((store, staged))
+            if not any(staged for _, staged in validated):
+                raise ServiceValidationError("No schedule changes provided")
+            for store, staged in validated:
+                if staged:
+                    store.stage_schedule(staged)
+
+    async def align_schedule_modes(call: ServiceCall) -> None:
+        """Immediately change modes without modifying daily schedules."""
+        devices = schedule_devices(call.data.get("devices"))
+        mode = call.data.get("mode")
+        if type(mode) is not int or mode not in (0, 1, 2, 3):
+            raise ServiceValidationError("Invalid schedule mode")
+        if mode not in {store.registers[28] for _, store in devices}:
+            raise ServiceValidationError("Choose a mode already used by a selected device")
+        for _, store in devices:
+            if store.registers[28] != mode:
+                await store.async_set_schedule_mode(mode)
+
     async def write_register(call: ServiceCall) -> None:
         """Handle the service call to write a register."""
         _LOGGER.debug(f"[DEBUG] write_register service called with data: {call.data}")
@@ -446,6 +536,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             except Exception as ex:
                 _LOGGER.error(f"Error resetting device to schedule: {ex}")
                 raise
+
+    hass.services.async_register(DOMAIN, "get_schedules", get_schedules, supports_response=SupportsResponse.ONLY)
+    hass.services.async_register(DOMAIN, "stage_schedules", stage_schedules)
+    hass.services.async_register(DOMAIN, "align_schedule_modes", align_schedule_modes)
 
     # Register the service
     hass.services.async_register(

@@ -60,6 +60,25 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 
 The integration provides the following services:
 
+### Cached schedules
+
+`heatmiser_edge.get_schedules` returns cached schedule registers and status for
+a list of device registry IDs in `devices`. Devices must all be thermostats or
+all timers. It does not read from the devices.
+
+`heatmiser_edge.stage_schedules` accepts an `updates` list containing one entry
+per selected device, each with `device`, `expected_mode`, and `changes`. Each
+change contains a schedule `register`, its new `value`, and the cached
+`expected` value. The integration validates all entries and checks for
+conflicts before updating any cache values. A later poll writes staged changes
+to the devices; failures remain queued for retry on the next poll. The queue is
+in memory and is lost on integration unload or Home Assistant restart.
+
+`heatmiser_edge.align_schedule_modes` immediately changes the `mode` of the
+selected `devices` to a mode already used by one of them. It does not convert
+or copy their daily schedules. If a device write fails, earlier device writes
+may already have succeeded.
+
 ### Write Register
 Write a single value to a specific register on a Heatmiser Edge device.
 

@@ -89,6 +89,7 @@ class heatmiser_edge_register_store:
         self._update_listeners: list[Callable[[], None]] = []
         self._status_listeners: list[Callable[[], None]] = []
         self._update_lock = asyncio.Lock()
+        self.pending_schedule: dict[int, int] = {}
 
     @property
     def device_identifier(self) -> str:
@@ -109,6 +110,7 @@ class heatmiser_edge_register_store:
 
     async def async_update(self) -> None:
         async with self._update_lock:
+            await self._flush_schedule()
             values = []
             for start in range(0, 218, 10):
                 count = min(10, 218 - start)
@@ -130,6 +132,36 @@ class heatmiser_edge_register_store:
             )
             self._notify_update_listeners()
             await self.async_update_device_time()
+
+    def stage_schedule(self, changes: dict[int, int]) -> None:
+        """Update cached schedule values while the caller holds the update lock."""
+        self.registers = self.registers.copy()
+        for address, value in changes.items():
+            self.registers[address] = value
+            self.pending_schedule[address] = value
+        self._notify_update_listeners()
+
+    async def _flush_schedule(self) -> None:
+        """Write queued contiguous chunks; retain failed chunks for the next poll."""
+        while self.pending_schedule:
+            addresses = sorted(self.pending_schedule)
+            start = addresses[0]
+            chunk = [start]
+            for address in addresses[1:]:
+                if address != chunk[-1] + 1 or len(chunk) == 10:
+                    break
+                chunk.append(address)
+            values = [self.pending_schedule[address] for address in chunk]
+            await self.gateway.request(self, lambda: self.unit.write_registers(start, values))
+            for address in chunk:
+                del self.pending_schedule[address]
+
+    async def async_set_schedule_mode(self, mode: int) -> None:
+        """Write a mode immediately without altering schedule registers."""
+        async with self._update_lock:
+            await self.write_register(28, mode, False)
+            self.registers[28] = mode
+            self._notify_update_listeners()
 
     async def async_update_device_time(self) -> None:
         current_time = time.localtime()

@@ -1,3 +1,44 @@
+get_schedules:
+  name: Get cached schedules
+  description: Return cached schedules and status for devices of the same type.
+  fields:
+    devices:
+      name: Devices
+      required: true
+      selector:
+        device:
+          integration: heatmiser_edge
+          multiple: true
+stage_schedules:
+  name: Stage schedules
+  description: Stage register changes in the cache for writing during a subsequent poll.
+  fields:
+    updates:
+      name: Updates
+      description: "List of device IDs and register changes with register, value and expected fields."
+      required: true
+      selector:
+        object:
+align_schedule_modes:
+  name: Align schedule modes
+  description: Immediately set the schedule mode without changing daily schedules.
+  fields:
+    devices:
+      name: Devices
+      required: true
+      selector:
+        device:
+          integration: heatmiser_edge
+          multiple: true
+    mode:
+      name: Schedule mode
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 1
+          mode: box
 write_register:
   name: Write Register
   description: Write a value to a specific register on a Heatmiser Edge device
