@@ -51,6 +51,7 @@ async def async_setup_entry(
         + [HeatmiserEdgeMessageTime(store, field, label)
            for store in gateway.stores.values()
            for field, label in (("last_sent", "Last message sent"), ("last_received", "Last response received"))]
+        + [HeatmiserEdgeGatewayMessageTime(gateway, store) for store in gateway.stores.values()]
     )
 
     def create_entities(register_store):
@@ -165,6 +166,32 @@ class HeatmiserEdgeMessageTime(SensorEntity):
     @property
     def native_value(self):
         return getattr(self.store, self.field)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.store.add_status_listener(self.async_write_ha_state))
+
+
+class HeatmiserEdgeGatewayMessageTime(SensorEntity):
+    """Expose each downstream device's last response time on the gateway."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_should_poll = False
+
+    def __init__(self, gateway, store):
+        self.gateway = gateway
+        self.store = store
+        self._attr_name = f"Modbus ID {store._slave_id} Last received message time"
+        self._attr_unique_id = f"{gateway.identity}_modbus_{store._slave_id}_last_received"
+
+    @property
+    def device_info(self):
+        return DeviceInfo(identifiers={(DOMAIN, self.gateway.identity)})
+
+    @property
+    def native_value(self):
+        return self.store.last_received
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()

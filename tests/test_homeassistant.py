@@ -128,11 +128,27 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         state = hass.states.get(entity.entity_id)
                         self.assertEqual(state.attributes["device_class"], "timestamp")
                         self.assertNotIn(state.state, ("unknown", "unavailable"))
-                    gateway_entities = er.async_entries_for_device(registry_entities, gateway_device.id)
-                    self.assertEqual({entity.unique_id.rsplit("_", 1)[-1] for entity in gateway_entities},
-                                     {"sent", "received", "errors"})
-
                     gateway = hass.data["heatmiser_edge"][entry.entry_id]
+                    gateway_entities = er.async_entries_for_device(registry_entities, gateway_device.id)
+                    self.assertEqual(
+                        {entity.unique_id for entity in gateway_entities},
+                        {
+                            f"{gateway.identity}_sent",
+                            f"{gateway.identity}_received",
+                            f"{gateway.identity}_errors",
+                            f"{gateway.identity}_modbus_1_last_received",
+                            f"{gateway.identity}_modbus_2_last_received",
+                        },
+                    )
+                    for device_id in (1, 2):
+                        entity = next(
+                            entity for entity in gateway_entities
+                            if entity.unique_id.endswith(f"_modbus_{device_id}_last_received")
+                        )
+                        state = hass.states.get(entity.entity_id)
+                        self.assertEqual(state.attributes["device_class"], "timestamp")
+                        self.assertNotIn(state.state, ("unknown", "unavailable"))
+
                     connection.for_unit(2).fail_requests(None)
                     await gateway.stores[2].async_update()
                     await hass.async_block_till_done(wait_background_tasks=True)
