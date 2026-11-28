@@ -31,12 +31,11 @@ _LOGGER = logging.getLogger(__name__)
 
 def _store_for_device(hass, device_entry):
     """Resolve a service target to its store, not merely its config entry."""
-    for entry_id in device_entry.config_entries:
-        gateway = hass.data.get(DOMAIN, {}).get(entry_id)
-        if gateway is not None:
-            for store in gateway.stores.values():
-                if (DOMAIN, store.device_identifier) in device_entry.identifiers:
-                    return store
+    gateway = hass.data.get(DOMAIN, {}).get(device_entry.config_entry_id)
+    if gateway is not None:
+        for store in gateway.stores.values():
+            if (DOMAIN, store.device_identifier) in device_entry.identifiers:
+                return store
     raise ServiceValidationError(f"Device {device_entry.id} is not a Heatmiser Edge device")
 
 

@@ -64,7 +64,7 @@ class ScheduleServiceTests(unittest.IsolatedAsyncioTestCase):
             self.stores.append(store)
             self.devices[str(index)] = types.SimpleNamespace(
                 id=str(index), name=f"Device {index}", name_by_user=None,
-                identifiers={("heatmiser_edge", store.device_identifier)}, config_entries={"entry"},
+                identifiers={("heatmiser_edge", store.device_identifier)}, config_entry_id="entry",
             )
         self.services = {}
         registry = types.SimpleNamespace(async_get=self.devices.get)
@@ -93,6 +93,18 @@ class ScheduleServiceTests(unittest.IsolatedAsyncioTestCase):
         await self.call("stage_schedules", updates=updates)
         self.assertEqual([store.registers[50] for store in self.stores], [7, 8])
         self.assertEqual([store.unit.registers[50] for store in self.stores], [0, 0])
+
+    async def test_rejects_devices_without_matching_entry_or_identifier(self):
+        device = self.devices["1"]
+        for entry_id in (None, "other"):
+            with self.subTest(entry_id=entry_id):
+                device.config_entry_id = entry_id
+                with self.assertRaises(ServiceValidationError):
+                    await self.call("get_schedules", devices=["1"])
+        device.config_entry_id = "entry"
+        device.identifiers = {("other", self.stores[0].device_identifier)}
+        with self.assertRaises(ServiceValidationError):
+            await self.call("get_schedules", devices=["1"])
 
     async def test_rejects_mixed_types_and_changed_mode(self):
         self.stores[1].device_type = edge.DEVICE_TYPE_TIMER
