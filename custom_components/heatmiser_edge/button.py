@@ -81,6 +81,8 @@ async def async_setup_entry(
 class HeatmiserEdgeClearTimePeriodButton(DeviceEntityMixin, ButtonEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
+    _attr_entity_registry_enabled_default = False
+
     def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name):
         """Initialize the register write."""
         self._host = host

@@ -66,13 +66,13 @@ async def async_setup_entry(
             for dayname, startingregister in schedule_register_map.items():
                 for timeperiod in range(0,4):
                     time_register = startingregister + (timeperiod*4)
-                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} StartTime"))
+                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} StartTime", entity_registry_enabled_default=False))
         elif register_store.device_type == DEVICE_TYPE_TIMER:
             for dayname, startingregister in schedule_register_map.items():
                 for timeperiod in range(0,4):
                     time_register = startingregister + (timeperiod*4)
-                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} 1ON")) # Have to have 1ON to ensure that ON shows before OFF in HA
-                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register + 2, f"{dayname} Period{timeperiod+1} 2OFF")) # Have to have 2OFF to ensure that ON shows before OFF in HA
+                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} 1ON", entity_registry_enabled_default=False)) # Have to have 1ON to ensure that ON shows before OFF in HA
+                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register + 2, f"{dayname} Period{timeperiod+1} 2OFF", entity_registry_enabled_default=False)) # Have to have 2OFF to ensure that ON shows before OFF in HA
             
 
         # Add all entities to HA
@@ -86,7 +86,7 @@ async def async_setup_entry(
 class HeatmiserEdgeWritableRegisterTime(DeviceEntityMixin, TimeEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
-    def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name):
+    def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name, entity_registry_enabled_default=True):
         """Initialize the register write."""
         self._host = host
         self._port = port
@@ -100,6 +100,7 @@ class HeatmiserEdgeWritableRegisterTime(DeviceEntityMixin, TimeEntity):
         self._id = f"{DOMAIN}{self.register_store.identity_host}{self.register_store.identity_modbus_id}{self.register_store.device_type}"
 
         self._native_value = None
+        self._attr_entity_registry_enabled_default = entity_registry_enabled_default
 
 
 
