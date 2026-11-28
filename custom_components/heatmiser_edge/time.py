@@ -158,14 +158,3 @@ class HeatmiserEdgeWritableRegisterTime(DeviceEntityMixin, TimeEntity):
         await self.register_store.write_register(self._register_id+1, int(value.minute), False)
 
         self._native_value = value
-
-
-    # async def async_update(self) -> None:
-    #     _LOGGER.warning("Attempting to update time (skipping)")
-    #     # client = AsyncModbusTcpClient(self._host, port=self._port)
-    #     # await client.connect()
-    #     # value_result = await client.read_holding_registers(self._register_id, SINGLE_REGISTER, self._slave_id)
-    #     # self._current_temperature = value_result.registers[0]/10
-
-    #     # client.close()
-

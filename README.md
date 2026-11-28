@@ -10,7 +10,8 @@ This custom Home Assistant integration enables control and monitoring of Heatmis
    - Copy the `custom_components/heatmiser_edge` directory into your Home Assistant `custom_components` folder.
 
 2. **Dependencies**
-   - Ensure you have the `pymodbus` library installed. Home Assistant will install it automatically via the integration’s manifest.
+   - Requires a Home Assistant version that provides the shared Modbus unit API.
+     Home Assistant installs the Modbus integration's dependencies automatically.
 
 3. **Restart Home Assistant**
    - After copying, restart Home Assistant to load the integration.
@@ -41,13 +42,16 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 - **Thermostat & Timer Support**: Detects device type automatically.
 - **Temperature Control**: Set target temperature, override, schedule, hold, away, and frost protection modes.
 - **Schedule Editing**: Modify daily schedules and temperature setpoints.
-- **Diagnostics**: The gateway reports messages sent, responses received, and
-  communication errors since the integration loaded. Each device reports
-  accessibility and the times of its last request and response. Modbus error
-  responses count as received responses and communication errors.
-- **Gateway communication**: A single shared Modbus TCP connection serializes
-  requests for all devices. Devices are polled sequentially approximately
-  once a minute; an offline device is retried on subsequent polls.
+- **Diagnostics**: The gateway counts this integration's Modbus API requests,
+  completed responses, and errors since it loaded. Each device reports
+  accessibility and the times of its last API request and completed response.
+  Exception responses count as responses and errors. Requests may be queued
+  or retried by the shared connection, so counts and timestamps are not
+  necessarily wire-level message counts or times.
+- **Gateway communication**: Home Assistant shares and serializes the Modbus
+  TCP connection with other integrations using the same gateway. Devices are
+  polled sequentially approximately once a minute; an offline device is
+  retried on subsequent polls.
 - **Keylock Configuration**: Set or clear keylock password.
 - **Entity Types**: Climate, Number, Time, Button, Sensor, Binary Sensor, Switch, Select.
 

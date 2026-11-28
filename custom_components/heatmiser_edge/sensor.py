@@ -206,15 +206,3 @@ class HeatmiserEdgeReadableRegisterGeneric(DeviceEntityMixin, SensorEntity):
         else:
             self._native_value = None
         return self._native_value
-
-
-
-    # async def async_set_native_value(self,value: float) -> None:
-    #     """Update the current value."""
-    #     _LOGGER.warning("Attempting to set native value")
-    #     client = AsyncModbusTcpClient(self._host, port=self._port)
-    #     await client.connect()
-    #     await client.write_register(self._register_id, int(value)*10 , self._slave_id)
-    #     client.close()
-
-    #     self._native_value = int(value)

@@ -4,6 +4,8 @@ from __future__ import annotations
 import logging
 import asyncio
 from datetime import timedelta
+from modbus_connection import ModbusError, ModbusTcpParams
+from homeassistant.components.modbus import async_get_unit
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.const import Platform, CONF_HOST, CONF_PORT
@@ -505,9 +507,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "Legacy per-device entry: remove existing Heatmiser Edge entries and add one gateway entry."
         )
     gateway = Gateway(entry.data["host"], entry.data["port"], entry.entry_id)
+    params = ModbusTcpParams(host=gateway.host, port=gateway.port)
     for device_id, device in entry.data["devices"].items():
+        unit = async_get_unit(hass, entry, params, int(device_id))
         store = heatmiser_edge_register_store(
-            gateway, int(device_id), device["name"], device["identity_host"]
+            gateway, unit, int(device_id), device["name"], device["identity_host"]
         )
         gateway.stores[int(device_id)] = store
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = gateway
@@ -535,7 +539,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for store in gateway.stores.values():
             try:
                 await store.async_update()
-            except (OSError, asyncio.TimeoutError, ModbusException) as ex:
+            except (OSError, asyncio.TimeoutError, ModbusError) as ex:
                 _LOGGER.warning("Unable to update device %s on %s:%s: %s", store._slave_id, gateway.host, gateway.port, ex)
 
     gateway.poll_task = hass.async_create_task(poll())
@@ -560,6 +564,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             await gateway.poll_task
         except asyncio.CancelledError:
             pass
-        gateway.close()
-
     return unload_ok

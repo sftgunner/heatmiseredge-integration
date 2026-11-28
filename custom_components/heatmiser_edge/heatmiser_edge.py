@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from typing import Callable
+from typing import TypeVar
 
-from pymodbus.client import AsyncModbusTcpClient
-from pymodbus.exceptions import ModbusException
+from modbus_connection import ModbusError, ModbusExceptionError, ModbusProtocolError, ModbusUnit
 
 from .const import (
     DEVICE_TYPE_THERMOSTAT,
@@ -17,14 +17,16 @@ from .const import (
     ThermostatRegisterAddresses,
 )
 
+_T = TypeVar("_T")
+
+
 class Gateway:
-    """Own the only Modbus TCP client and serialize all gateway traffic."""
+    """Track requests from this integration on a shared Modbus connection."""
 
     def __init__(self, host: str, port: int, identity: str) -> None:
         self.host = host
         self.port = port
         self.identity = identity
-        self.client = AsyncModbusTcpClient(host, port=port, timeout=3, retries=0)
         self.lock = asyncio.Lock()
         self.sent = 0
         self.received = 0
@@ -40,42 +42,37 @@ class Gateway:
         for listener in list(self.listeners):
             listener()
 
-    async def request(self, store: heatmiser_edge_register_store, method: str, *args, **kwargs):
+    async def request(
+        self, store: heatmiser_edge_register_store, operation: Callable[[], Awaitable[_T]]
+    ) -> _T:
         async with self.lock:
+            self.sent += 1
+            store.last_sent = datetime.now(timezone.utc)
+            self.notify()
+            store.notify_status()
             try:
-                if not self.client.connected and not await self.client.connect():
-                    raise ConnectionError(f"Unable to connect to gateway {self.host}:{self.port}")
-                self.sent += 1
-                store.last_sent = datetime.now(timezone.utc)
-                self.notify()
-                store.notify_status()
-                result = await getattr(self.client, method)(*args, device_id=store._slave_id, **kwargs)
-                if result is None:
-                    raise ConnectionError("No Modbus response")
+                result = await operation()
                 self.received += 1
                 store.last_received = datetime.now(timezone.utc)
-                if result.isError():
-                    raise ModbusException(f"Modbus error from device {store._slave_id}: {result}")
                 store.set_accessible(True)
                 return result
-            except (OSError, asyncio.TimeoutError, ModbusException, ConnectionError):
+            except (OSError, asyncio.TimeoutError, ModbusError) as error:
+                if isinstance(error, ModbusExceptionError):
+                    self.received += 1
+                    store.last_received = datetime.now(timezone.utc)
                 self.errors += 1
                 store.set_accessible(False)
-                self.client.close()
                 raise
             finally:
                 self.notify()
                 store.notify_status()
 
-    def close(self) -> None:
-        self.client.close()
-
-
 class heatmiser_edge_register_store:
     """Cache registers and communication status for a single Modbus device."""
 
-    def __init__(self, gateway: Gateway, modbus_id: int, name: str, identity_host: str) -> None:
+    def __init__(self, gateway: Gateway, unit: ModbusUnit, modbus_id: int, name: str, identity_host: str) -> None:
         self.gateway = gateway
+        self.unit = unit
         self.registers = [None] * 218
         self.device_type = None
         self.time_of_next_update = None
@@ -97,13 +94,15 @@ class heatmiser_edge_register_store:
         return f"{DOMAIN}_device_{self.gateway.identity}_{self._slave_id}"
 
     async def write_register(self, register: int, value: int, refresh_values_after_writing: bool) -> None:
-        await self.gateway.request(self, "write_register", int(register), value=int(value))
+        await self.gateway.request(self, lambda: self.unit.write_register(int(register), int(value)))
         if refresh_values_after_writing:
             await self.async_update()
 
     async def write_register_range(self, start_register: int, values: list[int], refresh_values_after_writing: bool) -> None:
         for offset in range(0, len(values), 10):
-            await self.gateway.request(self, "write_registers", int(start_register) + offset, values[offset:offset + 10])
+            await self.gateway.request(
+                self, lambda: self.unit.write_registers(int(start_register) + offset, values[offset:offset + 10])
+            )
         if refresh_values_after_writing:
             await self.async_update()
 
@@ -112,14 +111,16 @@ class heatmiser_edge_register_store:
             values = []
             for start in range(0, 218, 10):
                 count = min(10, 218 - start)
-                result = await self.gateway.request(self, "read_holding_registers", start, count=count)
-                if getattr(result, "registers", None) is None or len(result.registers) != count:
+                result = await self.gateway.request(
+                    self, lambda: self.unit.read_holding_registers(start, count)
+                )
+                if len(result) != count:
                     self.set_accessible(False)
                     self.gateway.errors += 1
                     self.gateway.notify()
                     self.notify_status()
-                    raise ModbusException(f"Short register response from device {self._slave_id}")
-                values.extend(result.registers)
+                    raise ModbusProtocolError(f"Short register response from device {self._slave_id}")
+                values.extend(result)
             self.registers = values
             self.device_type = (
                 DEVICE_TYPE_THERMOSTAT
@@ -134,7 +135,7 @@ class heatmiser_edge_register_store:
         if self.time_of_next_update is not None and current_time <= self.time_of_next_update:
             return
         if self.device_type is None:
-            raise ModbusException(f"Device {self._slave_id} has not been identified")
+            raise ModbusProtocolError(f"Device {self._slave_id} has not been identified")
         addresses = RegisterAddresses[self.device_type]
         if current_time.tm_isdst != self.registers[int(addresses.DAYLIGHT_SAVING_STATUS_RD)]:
             await self.write_register(addresses.DAYLIGHT_SAVING_STATUS, current_time.tm_isdst, False)
