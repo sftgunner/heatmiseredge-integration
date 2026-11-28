@@ -116,7 +116,7 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
         return f"{self._id}_climate"
 
     @property
-    def current_temperature(self):
+    def native_current_temperature(self):
         """Return the current temperature."""
         self._current_temperature = self.register_store.registers[int(ThermostatRegisterAddresses.ROOM_TEMPERATURE_RD)] / 10
         return self._current_temperature
