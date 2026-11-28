@@ -99,7 +99,7 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
         """Return the device info"""
         return DeviceInfo(
             identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
-                via_device=(DOMAIN, self.register_store.gateway.identity),
+                via_device_id=self.register_store.gateway.device_id,
                 name=self._device_name,
                 sw_version="1.0.0",
                 model="Edge", # Ought to match this using the code version number

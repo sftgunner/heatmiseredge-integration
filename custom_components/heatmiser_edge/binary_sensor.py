@@ -83,7 +83,7 @@ class HeatmiserEdgeAccessible(BinarySensorEntity):
     def device_info(self):
         return DeviceInfo(
             identifiers={(DOMAIN, self.store.device_identifier)},
-            via_device=(DOMAIN, self.store.gateway.identity),
+            via_device_id=self.store.gateway.device_id,
             name=self.store.name,
             manufacturer="Heatmiser",
             model="Edge",
@@ -124,7 +124,7 @@ class HeatmiserEdgeReadableRegisterBinary(DeviceEntityMixin, BinarySensorEntity)
         """Return the device info"""
         return DeviceInfo(
             identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
-                via_device=(DOMAIN, self.register_store.gateway.identity),
+                via_device_id=self.register_store.gateway.device_id,
                 name=self._device_name,
                 sw_version="1.0.0",
                 model="Edge",

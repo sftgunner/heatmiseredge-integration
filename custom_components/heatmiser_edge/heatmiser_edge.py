@@ -27,6 +27,7 @@ class Gateway:
         self.host = host
         self.port = port
         self.identity = identity
+        self.device_id: str
         self.lock = asyncio.Lock()
         self.sent = 0
         self.received = 0

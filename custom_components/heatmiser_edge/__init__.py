@@ -526,13 +526,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 if entity.config_entry_id == entry.entry_id:
                     entity_registry.async_remove(entity.entity_id)
             device_registry.async_remove_device(device.id)
-    device_registry.async_get_or_create(
+    gateway_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, gateway.identity)},
         name=f"Heatmiser gateway {gateway.host}:{gateway.port}",
         manufacturer="Heatmiser Edge",
         model="Modbus TCP gateway",
     )
+    gateway.device_id = gateway_device.id
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS_ALL)
 
     async def poll():
