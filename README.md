@@ -21,11 +21,18 @@ Configuration is handled via the Home Assistant UI:
 
 1. Go to **Settings > Devices & Services > Integrations**.
 2. Click **Add Integration** and search for "Heatmiser Edge".
-3. Enter the following details:
+3. Enter the gateway details:
    - **Hostname / IP Address**: IP of your Modbus TCP bridge (e.g., Waveshare RS485 TO POE ETH (B)).
    - **Port**: Usually `502`.
-   - **MODBUS ID (Slave ID)**: Device address (default: `1`).
-   - **Name**: Friendly name for your device.
+4. Select each attached device (Modbus ID 1–31) and enter its friendly name.
+   Use one integration entry per gateway. Reconfigure the entry to change its
+   connection settings or the selected devices. Deselecting a device removes
+   its device and entities from the registry.
+
+Existing per-device entries must be removed and recreated as a single gateway
+entry; they are not migrated automatically. Removing entries may remove Home
+Assistant registry customizations and affect automations, so back up your
+configuration first and check entity IDs afterwards.
 
 See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmiser_edge/config_flow.py) for details.
 
@@ -34,7 +41,13 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 - **Thermostat & Timer Support**: Detects device type automatically.
 - **Temperature Control**: Set target temperature, override, schedule, hold, away, and frost protection modes.
 - **Schedule Editing**: Modify daily schedules and temperature setpoints.
-- **Diagnostics**: View device status, relay state, and sensor readings.
+- **Diagnostics**: The gateway reports messages sent, responses received, and
+  communication errors since the integration loaded. Each device reports
+  accessibility and the times of its last request and response. Modbus error
+  responses count as received responses and communication errors.
+- **Gateway communication**: A single shared Modbus TCP connection serializes
+  requests for all devices. Devices are polled sequentially approximately
+  once a minute; an offline device is retried on subsequent polls.
 - **Keylock Configuration**: Set or clear keylock password.
 - **Entity Types**: Climate, Number, Time, Button, Sensor, Binary Sensor, Switch, Select.
 

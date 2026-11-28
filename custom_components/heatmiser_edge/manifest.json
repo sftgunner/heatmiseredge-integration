@@ -6,6 +6,6 @@
     "documentation": "https://github.com/sftgunner/heatmiseredge-integration",
     "iot_class": "local_polling",
     "issue_tracker": "https://github.com/sftgunner/heatmiseredge-integration/issues",
-    "requirements": ["modbus"],
-    "version": "1.5.3"
+    "requirements": ["pymodbus==3.13.1"],
+    "version": "2.0.0"
 }

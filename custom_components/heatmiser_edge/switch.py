@@ -26,7 +26,6 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from pymodbus.client import AsyncModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,19 +35,24 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add switch for passed config_entry in HA."""
-    register_store = hass.data[DOMAIN][config_entry.entry_id]
+    gateway = hass.data[DOMAIN][config_entry.entry_id]
 
-    host = config_entry.data["host"]
-    port = config_entry.data["port"]
-    slave_id = config_entry.data["modbus_id"]
-    name = config_entry.data["name"]
+    def create_entities(register_store):
+        if register_store.device_type != DEVICE_TYPE_TIMER:
+            return
+        host = register_store._host
+        port = register_store._port
+        slave_id = register_store._slave_id
+        name = register_store.name
 
-    timer = HeatmiserEdgeTimer(host, port, slave_id, name, register_store)
+        timer = HeatmiserEdgeTimer(host, port, slave_id, name, register_store)
 
-    async_add_entities([timer])
+        async_add_entities([timer])
+
+    setup_device_entities(config_entry, gateway, create_entities)
 
 
-class HeatmiserEdgeTimer(SwitchEntity):
+class HeatmiserEdgeTimer(DeviceEntityMixin, SwitchEntity):
     """Representation of a Heatmiser Edge timer switch."""
 
     _attr_device_class = SwitchDeviceClass.SWITCH
@@ -69,7 +73,8 @@ class HeatmiserEdgeTimer(SwitchEntity):
     def device_info(self) -> DeviceInfo:
         """Return the device info."""
         return DeviceInfo(
-            identifiers={(DOMAIN, self._id)},
+            identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
+                via_device=(DOMAIN, self.register_store.gateway.identity),
             name=self._device_name,
             sw_version="1.0.0",
             model="Edge (In timer mode)",
@@ -96,11 +101,8 @@ class HeatmiserEdgeTimer(SwitchEntity):
         """Turn the switch on."""
         self._is_on = True
         # Add your Modbus write logic here to turn on the timer
-        client = AsyncModbusTcpClient(self._host, port=self._port)
-        await client.connect()
-        await client.write_register(int(TimerRegisterAddresses.CURRENT_OPERATION_MODE), value=int(PRESET_MODES.index("Advance")) , device_id=self._slave_id) # Override also known as "change over" in docs
-        await client.write_register(int(TimerRegisterAddresses.TIMER_OUT_FORCE), value=1, device_id=self._slave_id)
-        client.close()
+        await self.register_store.write_register(int(TimerRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index("Advance")), False)
+        await self.register_store.write_register(int(TimerRegisterAddresses.TIMER_OUT_FORCE), 1, False)
 
         await self.async_update() # Force an update
 
@@ -108,11 +110,8 @@ class HeatmiserEdgeTimer(SwitchEntity):
         """Turn the switch off."""
         self._is_on = False
         # Add your Modbus write logic here to turn off the timer
-        client = AsyncModbusTcpClient(self._host, port=self._port)
-        await client.connect()
-        await client.write_register(int(TimerRegisterAddresses.CURRENT_OPERATION_MODE), value=int(PRESET_MODES.index("Advance")) , device_id=self._slave_id) # Override also known as "change over" in docs
-        await client.write_register(int(TimerRegisterAddresses.TIMER_OUT_FORCE), value=0, device_id=self._slave_id)
-        client.close()
+        await self.register_store.write_register(int(TimerRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index("Advance")), False)
+        await self.register_store.write_register(int(TimerRegisterAddresses.TIMER_OUT_FORCE), 0, False)
         
         await self.async_update() # Force an update
 

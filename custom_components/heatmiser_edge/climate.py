@@ -30,7 +30,6 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from pymodbus.client import AsyncModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,22 +43,27 @@ async def async_setup_entry(
     """Add cover for passed config_entry in HA."""
     # The hub is loaded from the associated hass.data entry that was created in the
     # __init__.async_setup_entry function
-    register_store = hass.data[DOMAIN][config_entry.entry_id]
+    gateway = hass.data[DOMAIN][config_entry.entry_id]
 
-    host = config_entry.data["host"]
-    port = config_entry.data["port"]
-    slave_id = config_entry.data["modbus_id"]
-    name = config_entry.data["name"]
+    def create_entities(register_store):
+        if register_store.device_type != DEVICE_TYPE_THERMOSTAT:
+            return
+        host = register_store._host
+        port = register_store._port
+        slave_id = register_store._slave_id
+        name = register_store.name
 
-    thermostat = HeatmiserEdgeThermostat(host, port, slave_id, name, register_store)
+        thermostat = HeatmiserEdgeThermostat(host, port, slave_id, name, register_store)
 
-    # Add all entities to HA
-    async_add_entities([thermostat])
-
-
+        # Add all entities to HA
+        async_add_entities([thermostat])
 
 
-class HeatmiserEdgeThermostat(ClimateEntity):
+
+    setup_device_entities(config_entry, gateway, create_entities)
+
+
+class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
@@ -94,7 +98,8 @@ class HeatmiserEdgeThermostat(ClimateEntity):
     def device_info(self) -> DeviceInfo:
         """Return the device info"""
         return DeviceInfo(
-            identifiers={(DOMAIN,self._id)},
+            identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
+                via_device=(DOMAIN, self.register_store.gateway.identity),
                 name=self._device_name,
                 sw_version="1.0.0",
                 model="Edge", # Ought to match this using the code version number
@@ -156,19 +161,13 @@ class HeatmiserEdgeThermostat(ClimateEntity):
             case _:
                 OnOffValue = 1
                 
-        client = AsyncModbusTcpClient(self._host, port=self._port)
-        await client.connect()
-        await client.write_register(int(ThermostatRegisterAddresses.THERMOSTAT_ON_OFF_MODE), value=OnOffValue , device_id=self._slave_id)
-        client.close()
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.THERMOSTAT_ON_OFF_MODE), OnOffValue, True)
 
         self._hvac_mode = hvac_mode
 
     async def async_set_preset_mode(self, preset_mode):
         """Set new target preset mode."""
-        client = AsyncModbusTcpClient(self._host, port=self._port)
-        await client.connect()
-        await client.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), value=int(PRESET_MODES.index(preset_mode)), device_id=self._slave_id)
-        client.close()
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index(preset_mode)), False)
 
         self._preset_mode = preset_mode
 
@@ -183,12 +182,9 @@ class HeatmiserEdgeThermostat(ClimateEntity):
         # When setting temperature, we need to enter preset mode Override
         # This changes the temp until the next scheduled period (same as on device)
 
-        client = AsyncModbusTcpClient(self._host, port=self._port)
-        await client.connect()
-        await client.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), value=int(PRESET_MODES.index("Override")) , device_id=self._slave_id)
-        await client.write_register(int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE), value=int(temperature)*10, device_id=self._slave_id)
-        await client.write_register(int(ThermostatRegisterAddresses.ADVANCED_SET_TEMPERATURE), value=int(temperature)*10, device_id=self._slave_id)
-        client.close()
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index("Override")), False)
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE), int(temperature)*10, False)
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.ADVANCED_SET_TEMPERATURE), int(temperature)*10, False)
 
         self._target_temperature = int(temperature)
 

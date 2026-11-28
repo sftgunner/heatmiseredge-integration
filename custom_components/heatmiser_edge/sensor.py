@@ -29,7 +29,6 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from pymodbus.client import AsyncModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,41 +40,111 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add cover for passed config_entry in HA."""
-    register_store = hass.data[DOMAIN][config_entry.entry_id]
+    gateway = hass.data[DOMAIN][config_entry.entry_id]
+    async_add_entities(
+        [HeatmiserEdgeGatewayStatistic(gateway, field, label) for field, label in (
+            ("sent", "Messages sent"),
+            ("received", "Responses received"),
+            ("errors", "Communication errors"),
+        )]
+        + [HeatmiserEdgeMessageTime(store, field, label)
+           for store in gateway.stores.values()
+           for field, label in (("last_sent", "Last message sent"), ("last_received", "Last response received"))]
+    )
 
-    host = config_entry.data["host"]
-    port = config_entry.data["port"]
-    slave_id = config_entry.data["modbus_id"]
-    name = config_entry.data["name"]
+    def create_entities(register_store):
+        host = register_store._host
+        port = register_store._port
+        slave_id = register_store._slave_id
+        name = register_store.name
 
-    ReadableRegisters = []
+        ReadableRegisters = []
 
-    register_lookup = [
-        {"name": "Code version number", "register": RegisterAddresses[register_store.device_type].CODE_VERSION_NUMBER_RD, "gain": 1, "offset": 0, "units": ""},
-        {"name": "Time period (current)", "register": RegisterAddresses[register_store.device_type].CURRENT_SCHEDULE_RD, "gain": 1, "offset": 0, "units": ""},
-        {"name": "Time period (next scheduled)", "register": RegisterAddresses[register_store.device_type].NEXT_SCHEDULE_RD, "gain": 1, "offset": 0, "units": ""},
-    ]
-    # Add device specific writable registers
-    if register_store.device_type == DEVICE_TYPE_THERMOSTAT:
-        register_lookup.append({"name": "Rate of Change", "register": 12, "gain": 1, "offset": 0, "units": "mins per degC"})
-        register_lookup.append({"name": "Board sensor temp (raw)", "register": 14, "gain": 10, "offset": 0, "units": UnitOfTemperature.CELSIUS})
-        register_lookup.append({"name": "Board sensor temp (calib)", "register": 15, "gain": 10, "offset": 0, "units": UnitOfTemperature.CELSIUS})
-    elif register_store.device_type == DEVICE_TYPE_TIMER:
-        # No device specific writable registers for the timer
-        register_lookup.append({"name": "Current operation mode (timer)", "register": 8, "gain": 1, "offset": 0, "units": ""})
-        pass
-
-
-    for rg in register_lookup:
-        ReadableRegisters.append(HeatmiserEdgeReadableRegisterGeneric(host, port, slave_id, name, register_store, rg["register"], rg["name"], rg["gain"], rg["offset"], rg["units"]))
-
-    # Add all entities to HA
-    async_add_entities(ReadableRegisters)
+        register_lookup = [
+            {"name": "Code version number", "register": RegisterAddresses[register_store.device_type].CODE_VERSION_NUMBER_RD, "gain": 1, "offset": 0, "units": ""},
+            {"name": "Time period (current)", "register": RegisterAddresses[register_store.device_type].CURRENT_SCHEDULE_RD, "gain": 1, "offset": 0, "units": ""},
+            {"name": "Time period (next scheduled)", "register": RegisterAddresses[register_store.device_type].NEXT_SCHEDULE_RD, "gain": 1, "offset": 0, "units": ""},
+        ]
+        # Add device specific writable registers
+        if register_store.device_type == DEVICE_TYPE_THERMOSTAT:
+            register_lookup.append({"name": "Rate of Change", "register": 12, "gain": 1, "offset": 0, "units": "mins per degC"})
+            register_lookup.append({"name": "Board sensor temp (raw)", "register": 14, "gain": 10, "offset": 0, "units": UnitOfTemperature.CELSIUS})
+            register_lookup.append({"name": "Board sensor temp (calib)", "register": 15, "gain": 10, "offset": 0, "units": UnitOfTemperature.CELSIUS})
+        elif register_store.device_type == DEVICE_TYPE_TIMER:
+            # No device specific writable registers for the timer
+            register_lookup.append({"name": "Current operation mode (timer)", "register": 8, "gain": 1, "offset": 0, "units": ""})
+            pass
 
 
+        for rg in register_lookup:
+            ReadableRegisters.append(HeatmiserEdgeReadableRegisterGeneric(host, port, slave_id, name, register_store, rg["register"], rg["name"], rg["gain"], rg["offset"], rg["units"]))
+
+        # Add all entities to HA
+        async_add_entities(ReadableRegisters)
 
 
-class HeatmiserEdgeReadableRegisterGeneric(SensorEntity):
+
+    setup_device_entities(config_entry, gateway, create_entities)
+
+
+class HeatmiserEdgeGatewayStatistic(SensorEntity):
+    """A count of Modbus communication activity for the gateway."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
+
+    def __init__(self, gateway, field, label):
+        self.gateway = gateway
+        self.field = field
+        self._attr_name = f"Gateway {label}"
+        self._attr_unique_id = f"{gateway.identity}_{field}"
+
+    @property
+    def device_info(self):
+        return DeviceInfo(identifiers={(DOMAIN, self.gateway.identity)})
+
+    @property
+    def native_value(self):
+        return getattr(self.gateway, self.field)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.gateway.add_listener(self.async_write_ha_state))
+
+
+class HeatmiserEdgeMessageTime(SensorEntity):
+    """Time of the last request or response for a device."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_should_poll = False
+
+    def __init__(self, store, field, label):
+        self.store = store
+        self.field = field
+        self._attr_name = f"{store.name} {label}"
+        self._attr_unique_id = f"{store.device_identifier}_{field}"
+
+    @property
+    def device_info(self):
+        return DeviceInfo(
+            identifiers={(DOMAIN, self.store.device_identifier)},
+            via_device=(DOMAIN, self.store.gateway.identity),
+            name=self.store.name,
+            manufacturer="Heatmiser",
+            model="Edge",
+        )
+
+    @property
+    def native_value(self):
+        return getattr(self.store, self.field)
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.store.add_status_listener(self.async_write_ha_state))
+
+
+class HeatmiserEdgeReadableRegisterGeneric(DeviceEntityMixin, SensorEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
     def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name, gain, offset, units):
@@ -105,7 +174,8 @@ class HeatmiserEdgeReadableRegisterGeneric(SensorEntity):
     def device_info(self) -> DeviceInfo:
         """Return the device info"""
         return DeviceInfo(
-            identifiers={(DOMAIN,self._id)},
+            identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
+                via_device=(DOMAIN, self.register_store.gateway.identity),
                 name=self._device_name,
                 sw_version="1.0.0",
                 model="Edge",
@@ -137,18 +207,6 @@ class HeatmiserEdgeReadableRegisterGeneric(SensorEntity):
             self._native_value = None
         return self._native_value
 
-    async def async_added_to_hass(self) -> None:
-        """Register for updates from the register store when entity is added."""
-        self._remove_listener = self.register_store.add_update_listener(
-            lambda: self.async_schedule_update_ha_state(True)
-        )
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Unregister update listener when entity is removed."""
-        remove = getattr(self, "_remove_listener", None)
-        if remove is not None:
-            remove()
-            self._remove_listener = None
 
 
     # async def async_set_native_value(self,value: float) -> None:
