@@ -122,7 +122,7 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
         return self._current_temperature
 
     @property
-    def target_temperature(self):
+    def native_target_temperature(self):
         """Return the temperature we try to reach."""
         self._target_temperature = self.register_store.registers[int(ThermostatRegisterAddresses.CURRENT_SETTING_TEMPERATURE_RD)] / 10
         return self._target_temperature
