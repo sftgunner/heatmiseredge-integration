@@ -44,7 +44,8 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 - **Schedule Editing**: Modify daily schedules and temperature setpoints.
 - **Diagnostics**: The gateway counts this integration's Modbus API requests,
   completed responses, and errors since it loaded. Each device reports
-  accessibility and the times of its last API request and completed response.
+  its Modbus device ID, accessibility, and the times of its last API request
+  and completed response.
   Exception responses count as responses and errors. Requests may be queued
   or retried by the shared connection, so counts and timestamps are not
   necessarily wire-level message counts or times.
