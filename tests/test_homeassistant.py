@@ -138,6 +138,8 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                             f"{gateway.identity}_errors",
                             f"{gateway.identity}_modbus_1_last_received",
                             f"{gateway.identity}_modbus_2_last_received",
+                            f"{gateway.identity}_modbus_1_errors",
+                            f"{gateway.identity}_modbus_2_errors",
                         },
                     )
                     for device_id in (1, 2):
@@ -149,10 +151,30 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(state.attributes["device_class"], "timestamp")
                         self.assertNotIn(state.state, ("unknown", "unavailable"))
 
+                    error_entities = {
+                        device_id: next(
+                            entity for entity in gateway_entities
+                            if entity.unique_id == f"{gateway.identity}_modbus_{device_id}_errors"
+                        )
+                        for device_id in (1, 2)
+                    }
+                    self.assertEqual(hass.states.get(error_entities[1].entity_id).state, "0")
+                    self.assertEqual(hass.states.get(error_entities[2].entity_id).state, "1")
+                    with self.assertRaises(ModbusExceptionError):
+                        await gateway.stores[2].write_register(50, 7, False)
+                    await hass.async_block_till_done(wait_background_tasks=True)
+                    self.assertEqual(hass.states.get(error_entities[1].entity_id).state, "0")
+                    self.assertEqual(hass.states.get(error_entities[2].entity_id).state, "2")
+                    total_errors = next(
+                        entity for entity in gateway_entities if entity.unique_id == f"{gateway.identity}_errors"
+                    )
+                    self.assertEqual(hass.states.get(total_errors.entity_id).state, "2")
+
                     connection.for_unit(2).fail_requests(None)
                     await gateway.stores[2].async_update()
                     await hass.async_block_till_done(wait_background_tasks=True)
                     self.assertEqual(hass.states.get("binary_sensor.offline_accessible").state, "on")
+                    self.assertEqual(hass.states.get(error_entities[2].entity_id).state, "2")
                     self.assertEqual(len(hass.states.async_all("climate")), 1)
                     self.assertEqual(len(hass.states.async_all("switch")), 1)
                     target = next(device for device in devices if device.name == "Offline")
@@ -179,6 +201,8 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         await hass.async_block_till_done(wait_background_tasks=True)
                         self.assertEqual(len(dr.async_entries_for_config_entry(registry, entry.entry_id)), 2)
                         self.assertIsNone(hass.states.get("binary_sensor.offline_accessible"))
+                        self.assertIsNone(hass.states.get(error_entities[2].entity_id))
+                        self.assertIsNone(registry_entities.async_get(error_entities[2].entity_id))
                         self.assertEqual(factory.call_count, 1)
                         self.assertTrue(await hass.config_entries.async_unload(entry.entry_id))
                         self.assertEqual(await other_unit.read_holding_registers(0, 1), [0])

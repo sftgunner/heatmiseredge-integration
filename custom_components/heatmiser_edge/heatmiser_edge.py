@@ -62,6 +62,7 @@ class Gateway:
                     self.received += 1
                     store.last_received = datetime.now(timezone.utc)
                 self.errors += 1
+                store.errors += 1
                 store.set_accessible(False)
                 raise
             finally:
@@ -84,6 +85,7 @@ class heatmiser_edge_register_store:
         self.identity_host = identity_host
         self.identity_modbus_id = modbus_id
         self.accessible: bool | None = None
+        self.errors = 0
         self.last_sent: datetime | None = None
         self.last_received: datetime | None = None
         self._update_listeners: list[Callable[[], None]] = []
@@ -120,6 +122,7 @@ class heatmiser_edge_register_store:
                 if len(result) != count:
                     self.set_accessible(False)
                     self.gateway.errors += 1
+                    self.errors += 1
                     self.gateway.notify()
                     self.notify_status()
                     raise ModbusProtocolError(f"Short register response from device {self._slave_id}")

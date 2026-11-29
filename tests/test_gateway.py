@@ -83,25 +83,44 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.two.accessible)
         self.assertIsNotNone(self.two.last_received)
         self.assertEqual((self.gateway.sent, self.gateway.received, self.gateway.errors), (1, 1, 1))
+        self.assertEqual((self.one.errors, self.two.errors), (0, 1))
         self.bus.fail_ids.clear()
         await self.two.async_update()
         self.assertTrue(self.two.accessible)
+        self.assertEqual(self.two.errors, 1)
 
     async def test_timeout_does_not_count_as_response(self):
         self.bus.timeout_ids.add(31)
         with self.assertRaises(edge.ModbusError):
             await self.two.async_update()
         self.assertEqual((self.gateway.sent, self.gateway.received, self.gateway.errors), (1, 0, 1))
+        self.assertEqual((self.one.errors, self.two.errors), (0, 1))
         self.assertIsNotNone(self.two.last_sent)
         self.assertIsNone(self.two.last_received)
 
     async def test_short_response_is_not_cached(self):
+        observed = []
+        self.one.add_status_listener(lambda: observed.append(self.one.errors))
         self.bus.short = True
         with self.assertRaises(edge.ModbusProtocolError):
             await self.one.async_update()
         self.assertFalse(self.one.accessible)
         self.assertIsNone(self.one.registers[0])
         self.assertEqual(self.gateway.errors, 1)
+        self.assertEqual((self.one.errors, self.two.errors), (1, 0))
+        self.assertEqual(observed[-1], 1)
+
+    async def test_write_failures_increment_device_error_count_and_notify(self):
+        observed = []
+        self.two.add_status_listener(lambda: observed.append(self.two.errors))
+
+        async def fail():
+            raise OSError("write failed")
+
+        with self.assertRaises(OSError):
+            await self.gateway.request(self.two, fail)
+        self.assertEqual((self.gateway.errors, self.one.errors, self.two.errors), (1, 0, 1))
+        self.assertEqual(observed[-1], 1)
 
     async def test_device_entities_created_once_after_recovery(self):
         callbacks = []

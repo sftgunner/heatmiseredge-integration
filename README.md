@@ -46,7 +46,7 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
   completed responses, and errors since it loaded. Each device reports
   its Modbus device ID, accessibility, and the times of its last API request
   and completed response. The gateway also exposes each downstream Modbus
-  ID's last received message time.
+  ID's last received message time and communication error count.
   Exception responses count as responses and errors. Requests may be queued
   or retried by the shared connection, so counts and timestamps are not
   necessarily wire-level message counts or times.
