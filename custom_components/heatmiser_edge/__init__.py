@@ -46,7 +46,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # TODO: Add service to force register to be refreshed
     # TODO: Add service to bulk write to multiple registers at once
     
-    def schedule_devices(device_ids):
+    def schedule_devices(device_ids, allow_unread=False):
         if not isinstance(device_ids, list) or not device_ids or any(
             not isinstance(device_id, str) or not device_id for device_id in device_ids
         ) or len(set(device_ids)) != len(device_ids):
@@ -58,18 +58,29 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             if device is None:
                 raise ServiceValidationError(f"Device {device_id} not found")
             store = _store_for_device(hass, device)
-            if store.device_type not in (DEVICE_TYPE_THERMOSTAT, DEVICE_TYPE_TIMER):
+            if store.device_type not in (DEVICE_TYPE_THERMOSTAT, DEVICE_TYPE_TIMER) and not (
+                allow_unread and store.device_type is None
+            ):
                 raise ServiceValidationError(f"Device {device_id} has not been read yet")
             devices.append((device, store))
-        if len({store.device_type for _, store in devices}) != 1:
+        if len({store.device_type for _, store in devices if store.device_type is not None}) > 1:
             raise ServiceValidationError("Thermostats and timers cannot be grouped together")
         return devices
 
     async def get_schedules(call: ServiceCall) -> dict:
         """Return cached schedule and status values without contacting devices."""
-        devices = schedule_devices(call.data.get("devices"))
+        devices = schedule_devices(call.data.get("devices"), allow_unread=True)
         result = []
         for device, store in devices:
+            if store.device_type is None:
+                result.append({
+                    "device": device.id,
+                    "name": device.name_by_user or device.name or store.name,
+                    "type": None,
+                    "registers": None,
+                    "accessible": store.accessible,
+                })
+                continue
             end = 218 if store.device_type == DEVICE_TYPE_THERMOSTAT else 162
             result.append({
                 "device": device.id,

@@ -65,7 +65,9 @@ The integration provides the following services:
 
 `heatmiser_edge.get_schedules` returns cached schedule registers and status for
 a list of device registry IDs in `devices`. Devices must all be thermostats or
-all timers. It does not read from the devices.
+all timers. It does not read from the devices. Devices that have not yet been
+read are returned with `type` and `registers` set to `null`; their type cannot
+be checked until a read succeeds.
 
 `heatmiser_edge.stage_schedules` accepts an `updates` list containing one entry
 per selected device, each with `device`, `expected_mode`, and `changes`. Each

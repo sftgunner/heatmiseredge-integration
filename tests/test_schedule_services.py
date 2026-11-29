@@ -116,6 +116,25 @@ class ScheduleServiceTests(unittest.IsolatedAsyncioTestCase):
                 {"device": "1", "expected_mode": 1, "changes": [{"register": 50, "value": 7, "expected": 0}]}
             ])
 
+    async def test_unread_devices_are_reported_but_cannot_be_written(self):
+        self.stores[1].device_type = None
+        self.stores[1].accessible = False
+        result = await self.call("get_schedules", devices=["1", "2"])
+        self.assertEqual(len(result["devices"][0]["registers"]), 168)
+        self.assertEqual(result["devices"][1], {
+            "device": "2", "name": "Device 2", "type": None,
+            "registers": None, "accessible": False,
+        })
+        self.stores[0].device_type = None
+        self.assertTrue(all(device["registers"] is None for device in
+                            (await self.call("get_schedules", devices=["1", "2"]))["devices"]))
+        with self.assertRaises(ServiceValidationError):
+            await self.call("align_schedule_modes", devices=["1"], mode=0)
+        with self.assertRaises(ServiceValidationError):
+            await self.call("stage_schedules", updates=[
+                {"device": "1", "expected_mode": 0, "changes": []}
+            ])
+
     async def test_mode_alignment_restricts_to_existing_modes(self):
         self.stores[1].registers[28] = 1
         with self.assertRaises(ServiceValidationError):
