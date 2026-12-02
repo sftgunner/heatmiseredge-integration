@@ -1,0 +1,144 @@
+"""Exercise the schedule services without a running Home Assistant."""
+import importlib.util
+from pathlib import Path
+import sys
+import time
+import types
+import unittest
+from unittest.mock import patch
+
+from test_gateway import edge
+from test_schedule_cache import Unit
+
+
+class ServiceValidationError(Exception):
+    pass
+
+
+def load_integration(registry):
+    def module(name, **values):
+        result = types.ModuleType(name)
+        result.__dict__.update(values)
+        return result
+
+    platform = types.SimpleNamespace(**{name: name for name in (
+        "CLIMATE", "SWITCH", "NUMBER", "TIME", "BUTTON", "SENSOR", "BINARY_SENSOR", "SELECT"
+    )})
+    modules = {
+        "homeassistant": module("homeassistant"),
+        "homeassistant.components": module("homeassistant.components"),
+        "homeassistant.components.modbus": module("homeassistant.components.modbus", async_get_unit=None),
+        "homeassistant.config_entries": module("homeassistant.config_entries", ConfigEntry=object),
+        "homeassistant.core": module("homeassistant.core", HomeAssistant=object, ServiceCall=object,
+                                     SupportsResponse=types.SimpleNamespace(ONLY=1), callback=lambda fn: fn),
+        "homeassistant.const": module("homeassistant.const", Platform=platform, CONF_HOST="host", CONF_PORT="port"),
+        "homeassistant.helpers": module("homeassistant.helpers"),
+        "homeassistant.helpers.device_registry": module("homeassistant.helpers.device_registry", async_get=lambda hass: registry),
+        "homeassistant.helpers.entity_registry": module("homeassistant.helpers.entity_registry"),
+        "homeassistant.helpers.entity": module("homeassistant.helpers.entity", DeviceInfo=object),
+        "homeassistant.helpers.event": module("homeassistant.helpers.event", async_track_time_interval=None),
+        "homeassistant.exceptions": module("homeassistant.exceptions", ServiceValidationError=ServiceValidationError,
+                                           ConfigEntryError=Exception),
+    }
+    package = "heatmiser_services_test"
+    directory = Path(__file__).resolve().parents[1] / "custom_components" / "heatmiser_edge"
+    spec = importlib.util.spec_from_file_location(package, directory / "__init__.py",
+                                                   submodule_search_locations=[str(directory)])
+    integration = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {**modules, package: integration}):
+        spec.loader.exec_module(integration)
+    return integration
+
+
+class ScheduleServiceTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        gateway = edge.Gateway("gateway", 502, "entry")
+        self.stores = []
+        self.devices = {}
+        for index in (1, 2):
+            unit = Unit()
+            store = edge.heatmiser_edge_register_store(gateway, unit, index, f"Device {index}", "gateway")
+            store.time_of_next_update = time.localtime(time.time() + 3600)
+            await store.async_update()
+            gateway.stores[index] = store
+            self.stores.append(store)
+            self.devices[str(index)] = types.SimpleNamespace(
+                id=str(index), name=f"Device {index}", name_by_user=None,
+                identifiers={("heatmiser_edge", store.device_identifier)}, config_entry_id="entry",
+            )
+        self.services = {}
+        registry = types.SimpleNamespace(async_get=self.devices.get)
+        self.integration = load_integration(registry)
+        hass = types.SimpleNamespace(
+            data={"heatmiser_edge": {"entry": gateway}},
+            services=types.SimpleNamespace(async_register=lambda domain, name, handler, **kwargs: self.services.update({name: handler})),
+        )
+        await self.integration.async_setup(hass, {})
+
+    async def call(self, service, **data):
+        return await self.services[service](types.SimpleNamespace(data=data))
+
+    async def test_cached_response_and_conflict_is_atomic(self):
+        result = await self.call("get_schedules", devices=["1", "2"])
+        self.assertEqual(len(result["devices"][0]["registers"]), 168)
+        updates = [
+            {"device": "1", "expected_mode": 0, "changes": [{"register": 50, "value": 7, "expected": 0}]},
+            {"device": "2", "expected_mode": 0, "changes": [{"register": 50, "value": 8, "expected": 1}]},
+        ]
+        with self.assertRaises(ServiceValidationError):
+            await self.call("stage_schedules", updates=updates)
+        self.assertEqual(self.stores[0].registers[50], 0)
+        self.assertFalse(self.stores[0].pending_schedule)
+        updates[1]["changes"][0]["expected"] = 0
+        await self.call("stage_schedules", updates=updates)
+        self.assertEqual([store.registers[50] for store in self.stores], [7, 8])
+        self.assertEqual([store.unit.registers[50] for store in self.stores], [0, 0])
+
+    async def test_rejects_devices_without_matching_entry_or_identifier(self):
+        device = self.devices["1"]
+        for entry_id in (None, "other"):
+            with self.subTest(entry_id=entry_id):
+                device.config_entry_id = entry_id
+                with self.assertRaises(ServiceValidationError):
+                    await self.call("get_schedules", devices=["1"])
+        device.config_entry_id = "entry"
+        device.identifiers = {("other", self.stores[0].device_identifier)}
+        with self.assertRaises(ServiceValidationError):
+            await self.call("get_schedules", devices=["1"])
+
+    async def test_rejects_mixed_types_and_changed_mode(self):
+        self.stores[1].device_type = edge.DEVICE_TYPE_TIMER
+        with self.assertRaises(ServiceValidationError):
+            await self.call("get_schedules", devices=["1", "2"])
+        self.stores[1].device_type = edge.DEVICE_TYPE_THERMOSTAT
+        with self.assertRaises(ServiceValidationError):
+            await self.call("stage_schedules", updates=[
+                {"device": "1", "expected_mode": 1, "changes": [{"register": 50, "value": 7, "expected": 0}]}
+            ])
+
+    async def test_unread_devices_are_reported_but_cannot_be_written(self):
+        self.stores[1].device_type = None
+        self.stores[1].accessible = False
+        result = await self.call("get_schedules", devices=["1", "2"])
+        self.assertEqual(len(result["devices"][0]["registers"]), 168)
+        self.assertEqual(result["devices"][1], {
+            "device": "2", "name": "Device 2", "type": None,
+            "registers": None, "accessible": False,
+        })
+        self.stores[0].device_type = None
+        self.assertTrue(all(device["registers"] is None for device in
+                            (await self.call("get_schedules", devices=["1", "2"]))["devices"]))
+        with self.assertRaises(ServiceValidationError):
+            await self.call("align_schedule_modes", devices=["1"], mode=0)
+        with self.assertRaises(ServiceValidationError):
+            await self.call("stage_schedules", updates=[
+                {"device": "1", "expected_mode": 0, "changes": []}
+            ])
+
+    async def test_mode_alignment_restricts_to_existing_modes(self):
+        self.stores[1].registers[28] = 1
+        with self.assertRaises(ServiceValidationError):
+            await self.call("align_schedule_modes", devices=["1", "2"], mode=2)
+        await self.call("align_schedule_modes", devices=["1", "2"], mode=1)
+        self.assertEqual(self.stores[0].unit.registers[28], 1)
+        self.assertFalse(self.stores[0].pending_schedule)

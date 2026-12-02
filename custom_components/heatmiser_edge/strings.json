@@ -1,31 +1,96 @@
 {
   "config": {
-      "step": {
-          "user": {
-            "title":"Heatmiser TCP configuration",
-            "data":{
-                "host": "Hostname / IP Address",
-                "port": "Port",
-                "modbus_id": "MODBUS ID (aka slave id)",
-                "name": "Name"
-            }
-                    },
-                    "reconfigure": {
-                        "title": "Reconfigure Heatmiser TCP connection",
-                        "data": {
-                                "host": "Hostname / IP Address",
-                                "port": "Port",
-                                "modbus_id": "MODBUS ID (aka slave id)"
-                        }
-          }
+    "step": {
+      "user": {
+        "title": "Heatmiser gateway",
+        "data": {
+          "host": "Gateway hostname / IP address",
+          "port": "Gateway port"
+        }
       },
-      "error": {
-          "cannot_connect": "Cannot connect to device",
-          "invalid_auth": "Invalid authentication (username or password incorrect)",
-          "unknown": "An unknown error occurred"
+      "reconfigure": {
+        "title": "Reconfigure Heatmiser gateway",
+        "data": {
+          "host": "Gateway hostname / IP address",
+          "port": "Gateway port"
+        }
       },
-      "abort": {
-          "already_configured": "This device has already been configured"
+      "devices": {
+        "title": "Select connected devices",
+        "description": "Select the Modbus IDs of attached devices and provide a name for each.",
+        "data": {
+          "device_1": "Add device 1",
+          "name_1": "Device 1 name",
+          "device_2": "Add device 2",
+          "name_2": "Device 2 name",
+          "device_3": "Add device 3",
+          "name_3": "Device 3 name",
+          "device_4": "Add device 4",
+          "name_4": "Device 4 name",
+          "device_5": "Add device 5",
+          "name_5": "Device 5 name",
+          "device_6": "Add device 6",
+          "name_6": "Device 6 name",
+          "device_7": "Add device 7",
+          "name_7": "Device 7 name",
+          "device_8": "Add device 8",
+          "name_8": "Device 8 name",
+          "device_9": "Add device 9",
+          "name_9": "Device 9 name",
+          "device_10": "Add device 10",
+          "name_10": "Device 10 name",
+          "device_11": "Add device 11",
+          "name_11": "Device 11 name",
+          "device_12": "Add device 12",
+          "name_12": "Device 12 name",
+          "device_13": "Add device 13",
+          "name_13": "Device 13 name",
+          "device_14": "Add device 14",
+          "name_14": "Device 14 name",
+          "device_15": "Add device 15",
+          "name_15": "Device 15 name",
+          "device_16": "Add device 16",
+          "name_16": "Device 16 name",
+          "device_17": "Add device 17",
+          "name_17": "Device 17 name",
+          "device_18": "Add device 18",
+          "name_18": "Device 18 name",
+          "device_19": "Add device 19",
+          "name_19": "Device 19 name",
+          "device_20": "Add device 20",
+          "name_20": "Device 20 name",
+          "device_21": "Add device 21",
+          "name_21": "Device 21 name",
+          "device_22": "Add device 22",
+          "name_22": "Device 22 name",
+          "device_23": "Add device 23",
+          "name_23": "Device 23 name",
+          "device_24": "Add device 24",
+          "name_24": "Device 24 name",
+          "device_25": "Add device 25",
+          "name_25": "Device 25 name",
+          "device_26": "Add device 26",
+          "name_26": "Device 26 name",
+          "device_27": "Add device 27",
+          "name_27": "Device 27 name",
+          "device_28": "Add device 28",
+          "name_28": "Device 28 name",
+          "device_29": "Add device 29",
+          "name_29": "Device 29 name",
+          "device_30": "Add device 30",
+          "name_30": "Device 30 name",
+          "device_31": "Add device 31",
+          "name_31": "Device 31 name"
+        }
       }
+    },
+    "error": {
+      "invalid_host": "Enter a gateway hostname or IP address",
+      "name_required": "Enter a name for the selected device"
+    },
+    "abort": {
+      "already_configured": "This gateway is already configured",
+      "legacy_entry": "Remove legacy device entries and add a gateway entry instead"
+    }
   }
 }

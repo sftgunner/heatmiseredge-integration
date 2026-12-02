@@ -2,18 +2,19 @@
 
 ## Overview
 
-This custom Home Assistant integration enables control and monitoring of Heatmiser Edge thermostats and timers via Modbus TCP. It supports temperature management, schedule editing, diagnostics, and more.
+This custom Home Assistant integration enables control and monitoring of [Heatmiser Edge thermostats and timers](https://www.heatmiser.com/modbus-thermostat-series/) via Modbus TCP. It supports temperature management, schedule editing, diagnostics, and more.
+
+<!-- ha-marketplace:exclude-start -->
 
 ## Installation
 
-1. **Clone or Download**
-   - Copy the `custom_components/heatmiser_edge` directory into your Home Assistant `custom_components` folder.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=sftgunner&repository=heatmiseredge-integration&category=integration)
 
-2. **Dependencies**
-   - Ensure you have the `pymodbus` library installed. Home Assistant will install it automatically via the integration’s manifest.
+Then follow the steps in ["Configuration"](#configuration) below.
 
-3. **Restart Home Assistant**
-   - After copying, restart Home Assistant to load the integration.
+This method allows for installing updates directly through HomeAssistant.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -21,11 +22,18 @@ Configuration is handled via the Home Assistant UI:
 
 1. Go to **Settings > Devices & Services > Integrations**.
 2. Click **Add Integration** and search for "Heatmiser Edge".
-3. Enter the following details:
+3. Enter the gateway details:
    - **Hostname / IP Address**: IP of your Modbus TCP bridge (e.g., Waveshare RS485 TO POE ETH (B)).
    - **Port**: Usually `502`.
-   - **MODBUS ID (Slave ID)**: Device address (default: `1`).
-   - **Name**: Friendly name for your device.
+4. Select each attached device (Modbus ID 1–31) and enter its friendly name.
+   Use one integration entry per gateway. Reconfigure the entry to change its
+   connection settings or the selected devices. Deselecting a device removes
+   its device and entities from the registry.
+
+Existing per-device entries must be removed and recreated as a single gateway
+entry; they are not migrated automatically. Removing entries may remove Home
+Assistant registry customizations and affect automations, so back up your
+configuration first and check entity IDs afterwards.
 
 See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmiser_edge/config_flow.py) for details.
 
@@ -34,13 +42,45 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 - **Thermostat & Timer Support**: Detects device type automatically.
 - **Temperature Control**: Set target temperature, override, schedule, hold, away, and frost protection modes.
 - **Schedule Editing**: Modify daily schedules and temperature setpoints.
-- **Diagnostics**: View device status, relay state, and sensor readings.
+- **Diagnostics**: The gateway counts this integration's Modbus API requests,
+  completed responses, and errors since it loaded. Each device reports
+  its Modbus device ID, accessibility, and the times of its last API request
+  and completed response. The gateway also exposes each downstream Modbus
+  ID's last received message time and communication error count.
+  Exception responses count as responses and errors. Requests may be queued
+  or retried by the shared connection, so counts and timestamps are not
+  necessarily wire-level message counts or times.
+- **Gateway communication**: Home Assistant shares and serializes the Modbus
+  TCP connection with other integrations using the same gateway. Devices are
+  polled sequentially approximately once a minute; an offline device is
+  retried on subsequent polls.
 - **Keylock Configuration**: Set or clear keylock password.
 - **Entity Types**: Climate, Number, Time, Button, Sensor, Binary Sensor, Switch, Select.
 
 ## Services
 
 The integration provides the following services:
+
+### Cached schedules
+
+`heatmiser_edge.get_schedules` returns cached schedule registers and status for
+a list of device registry IDs in `devices`. Devices must all be thermostats or
+all timers. It does not read from the devices. Devices that have not yet been
+read are returned with `type` and `registers` set to `null`; their type cannot
+be checked until a read succeeds.
+
+`heatmiser_edge.stage_schedules` accepts an `updates` list containing one entry
+per selected device, each with `device`, `expected_mode`, and `changes`. Each
+change contains a schedule `register`, its new `value`, and the cached
+`expected` value. The integration validates all entries and checks for
+conflicts before updating any cache values. A later poll writes staged changes
+to the devices; failures remain queued for retry on the next poll. The queue is
+in memory and is lost on integration unload or Home Assistant restart.
+
+`heatmiser_edge.align_schedule_modes` immediately changes the `mode` of the
+selected `devices` to a mode already used by one of them. It does not convert
+or copy their daily schedules. If a device write fails, earlier device writes
+may already have succeeded.
 
 ### Write Register
 Write a single value to a specific register on a Heatmiser Edge device.
@@ -97,10 +137,6 @@ Please see https://github.com/sftgunner/heatmiser-edge-frontend
 
 - See [`custom_components/heatmiser_edge`](custom_components/heatmiser_edge) for source code.
 - Issues and contributions: [GitHub Issue Tracker](https://github.com/sftgunner/heatmiseredge-integration/issues)
-
-## License
-
-See repository for license details.
 
 ---
 

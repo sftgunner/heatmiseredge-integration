@@ -1,0 +1,149 @@
+"""Focused tests for gateway serialization and device recovery."""
+import asyncio
+import importlib
+from pathlib import Path
+import sys
+import types
+import unittest
+
+
+PACKAGE = "heatmiser_edge_test"
+package = types.ModuleType(PACKAGE)
+package.__path__ = [str(Path(__file__).resolve().parents[1] / "custom_components" / "heatmiser_edge")]
+sys.modules[PACKAGE] = package
+edge = importlib.import_module(f"{PACKAGE}.heatmiser_edge")
+
+
+class FakeBus:
+    def __init__(self):
+        self.active = 0
+        self.maximum_active = 0
+        self.requests = []
+        self.fail_ids = set()
+        self.timeout_ids = set()
+        self.short = False
+
+    def unit(self, device_id):
+        return FakeUnit(self, device_id)
+
+
+class FakeUnit:
+    def __init__(self, bus, device_id):
+        self.bus = bus
+        self.device_id = device_id
+
+    async def read_holding_registers(self, address, count):
+        self.bus.active += 1
+        self.bus.maximum_active = max(self.bus.maximum_active, self.bus.active)
+        try:
+            await asyncio.sleep(0)
+            self.bus.requests.append((address, count, self.device_id))
+            if self.device_id in self.bus.fail_ids:
+                raise edge.ModbusExceptionError(2)
+            if self.device_id in self.bus.timeout_ids:
+                raise edge.ModbusError("timeout")
+            values = [0] * count
+            if address == 0:
+                values[2] = 200
+            return values[:-1] if self.bus.short else values
+        finally:
+            self.bus.active -= 1
+
+    async def write_register(self, address, value):
+        self.bus.requests.append((address, value, self.device_id))
+
+    async def write_registers(self, address, values):
+        self.bus.requests.append((address, values, self.device_id))
+
+
+class GatewayTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.bus = FakeBus()
+        self.gateway = edge.Gateway("gateway", 502, "entry")
+        self.one = edge.heatmiser_edge_register_store(self.gateway, self.bus.unit(1), 1, "One", "gateway")
+        self.two = edge.heatmiser_edge_register_store(self.gateway, self.bus.unit(31), 31, "Two", "gateway")
+        self.gateway.stores = {1: self.one, 31: self.two}
+
+    async def test_concurrent_devices_share_serialized_connection(self):
+        await asyncio.gather(self.one.async_update(), self.two.async_update())
+        self.assertEqual(self.bus.maximum_active, 1)
+        self.assertEqual(self.one.device_type, edge.DEVICE_TYPE_THERMOSTAT)
+        self.assertEqual(self.two.device_type, edge.DEVICE_TYPE_THERMOSTAT)
+        self.assertTrue(self.one.accessible)
+        self.assertIsNotNone(self.one.last_sent)
+        self.assertIsNotNone(self.one.last_received)
+        self.assertEqual(self.gateway.sent, self.gateway.received)
+        self.assertEqual(self.gateway.errors, 0)
+        self.assertEqual(len(self.one.registers), 218)
+
+    async def test_error_response_then_recovery(self):
+        self.bus.fail_ids.add(31)
+        with self.assertRaises(edge.ModbusExceptionError):
+            await self.two.async_update()
+        self.assertFalse(self.two.accessible)
+        self.assertIsNotNone(self.two.last_received)
+        self.assertEqual((self.gateway.sent, self.gateway.received, self.gateway.errors), (1, 1, 1))
+        self.assertEqual((self.one.errors, self.two.errors), (0, 1))
+        self.bus.fail_ids.clear()
+        await self.two.async_update()
+        self.assertTrue(self.two.accessible)
+        self.assertEqual(self.two.errors, 1)
+
+    async def test_timeout_does_not_count_as_response(self):
+        self.bus.timeout_ids.add(31)
+        with self.assertRaises(edge.ModbusError):
+            await self.two.async_update()
+        self.assertEqual((self.gateway.sent, self.gateway.received, self.gateway.errors), (1, 0, 1))
+        self.assertEqual((self.one.errors, self.two.errors), (0, 1))
+        self.assertIsNotNone(self.two.last_sent)
+        self.assertIsNone(self.two.last_received)
+
+    async def test_short_response_is_not_cached(self):
+        observed = []
+        self.one.add_status_listener(lambda: observed.append(self.one.errors))
+        self.bus.short = True
+        with self.assertRaises(edge.ModbusProtocolError):
+            await self.one.async_update()
+        self.assertFalse(self.one.accessible)
+        self.assertIsNone(self.one.registers[0])
+        self.assertEqual(self.gateway.errors, 1)
+        self.assertEqual((self.one.errors, self.two.errors), (1, 0))
+        self.assertEqual(observed[-1], 1)
+
+    async def test_write_failures_increment_device_error_count_and_notify(self):
+        observed = []
+        self.two.add_status_listener(lambda: observed.append(self.two.errors))
+
+        async def fail():
+            raise OSError("write failed")
+
+        with self.assertRaises(OSError):
+            await self.gateway.request(self.two, fail)
+        self.assertEqual((self.gateway.errors, self.one.errors, self.two.errors), (1, 0, 1))
+        self.assertEqual(observed[-1], 1)
+
+    async def test_device_entities_created_once_after_recovery(self):
+        callbacks = []
+        entry = types.SimpleNamespace(async_on_unload=callbacks.append)
+        created = []
+        edge.setup_device_entities(entry, self.gateway, created.append)
+        self.bus.fail_ids.add(1)
+        with self.assertRaises(edge.ModbusExceptionError):
+            await self.one.async_update()
+        self.assertEqual(created, [])
+        self.bus.fail_ids.clear()
+        await self.one.async_update()
+        await self.one.async_update()
+        self.assertEqual(created, [self.one])
+        for remove in callbacks:
+            remove()
+
+    async def test_range_writes_use_gateway_and_chunk_size(self):
+        await self.two.write_register_range(50, list(range(21)), False)
+        self.assertEqual([request[0] for request in self.bus.requests], [50, 60, 70])
+        self.assertEqual([request[2] for request in self.bus.requests], [31, 31, 31])
+        self.assertEqual(self.gateway.sent, 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

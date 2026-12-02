@@ -29,7 +29,6 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from pymodbus.client import AsyncModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,30 +40,65 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add cover for passed config_entry in HA."""
-    register_store = hass.data[DOMAIN][config_entry.entry_id]
+    gateway = hass.data[DOMAIN][config_entry.entry_id]
+    async_add_entities([HeatmiserEdgeAccessible(store) for store in gateway.stores.values()])
 
-    host = config_entry.data["host"]
-    port = config_entry.data["port"]
-    slave_id = config_entry.data["modbus_id"]
-    name = config_entry.data["name"]
+    def create_entities(register_store):
+        host = register_store._host
+        port = register_store._port
+        slave_id = register_store._slave_id
+        name = register_store.name
 
-    ReadableRegisters = []
+        ReadableRegisters = []
 
-    register_lookup = [
-        {"name": "Relay status", "register": RegisterAddresses[register_store.device_type].RELAY_STATUS_RD},
-        {"name": "Daylight saving status", "register": RegisterAddresses[register_store.device_type].DAYLIGHT_SAVING_STATUS_RD},
-    ]
+        register_lookup = [
+            {"name": "Relay status", "register": RegisterAddresses[register_store.device_type].RELAY_STATUS_RD},
+            {"name": "Daylight saving status", "register": RegisterAddresses[register_store.device_type].DAYLIGHT_SAVING_STATUS_RD},
+        ]
 
-    for rg in register_lookup:
-        ReadableRegisters.append(HeatmiserEdgeReadableRegisterBinary(host, port, slave_id, name, register_store, rg["register"], rg["name"]))
+        for rg in register_lookup:
+            ReadableRegisters.append(HeatmiserEdgeReadableRegisterBinary(host, port, slave_id, name, register_store, rg["register"], rg["name"]))
 
-    # Add all entities to HA
-    async_add_entities(ReadableRegisters)
-
-
+        # Add all entities to HA
+        async_add_entities(ReadableRegisters)
 
 
-class HeatmiserEdgeReadableRegisterBinary(BinarySensorEntity):
+
+    setup_device_entities(config_entry, gateway, create_entities)
+
+
+class HeatmiserEdgeAccessible(BinarySensorEntity):
+    """Whether the device most recently responded successfully."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
+
+    def __init__(self, store):
+        self.store = store
+        self._attr_name = f"{store.name} accessible"
+        self._attr_unique_id = f"{store.device_identifier}_accessible"
+
+    @property
+    def device_info(self):
+        return DeviceInfo(
+            identifiers={(DOMAIN, self.store.device_identifier)},
+            via_device_id=self.store.gateway.device_id,
+            name=self.store.name,
+            manufacturer="Heatmiser",
+            model="Edge",
+        )
+
+    @property
+    def is_on(self):
+        return self.store.accessible
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self.async_on_remove(self.store.add_status_listener(self.async_write_ha_state))
+
+
+class HeatmiserEdgeReadableRegisterBinary(DeviceEntityMixin, BinarySensorEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
     def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name):
@@ -89,7 +123,8 @@ class HeatmiserEdgeReadableRegisterBinary(BinarySensorEntity):
     def device_info(self) -> DeviceInfo:
         """Return the device info"""
         return DeviceInfo(
-            identifiers={(DOMAIN,self._id)},
+            identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
+                via_device_id=self.register_store.gateway.device_id,
                 name=self._device_name,
                 sw_version="1.0.0",
                 model="Edge",

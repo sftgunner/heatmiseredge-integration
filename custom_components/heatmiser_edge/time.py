@@ -29,7 +29,6 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from pymodbus.client import AsyncModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,50 +40,53 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Add cover for passed config_entry in HA."""
-    register_store = hass.data[DOMAIN][config_entry.entry_id]
+    gateway = hass.data[DOMAIN][config_entry.entry_id]
 
-    host = config_entry.data["host"]
-    port = config_entry.data["port"]
-    slave_id = config_entry.data["modbus_id"]
-    name = config_entry.data["name"]
+    def create_entities(register_store):
+        host = register_store._host
+        port = register_store._port
+        slave_id = register_store._slave_id
+        name = register_store.name
     
-    # Add device specific writable registers
+        # Add device specific writable registers
     
-    ScheduleTempRegisters = []
-    # Days have to have the number first so they sort correctly in HA
-    schedule_register_map = {
-        "1Mon": RegisterAddresses[register_store.device_type].MONDAY_PERIOD_1_START_HOUR,
-        "2Tue": RegisterAddresses[register_store.device_type].TUESDAY_PERIOD_1_START_HOUR,
-        "3Wed": RegisterAddresses[register_store.device_type].WEDNESDAY_PERIOD_1_START_HOUR,
-        "4Thu": RegisterAddresses[register_store.device_type].THURSDAY_PERIOD_1_START_HOUR,
-        "5Fri": RegisterAddresses[register_store.device_type].FRIDAY_PERIOD_1_START_HOUR,
-        "6Sat": RegisterAddresses[register_store.device_type].SATURDAY_PERIOD_1_START_HOUR,
-        "7Sun": RegisterAddresses[register_store.device_type].SUNDAY_PERIOD_1_START_HOUR
-    }
+        ScheduleTempRegisters = []
+        # Days have to have the number first so they sort correctly in HA
+        schedule_register_map = {
+            "1Mon": RegisterAddresses[register_store.device_type].MONDAY_PERIOD_1_START_HOUR,
+            "2Tue": RegisterAddresses[register_store.device_type].TUESDAY_PERIOD_1_START_HOUR,
+            "3Wed": RegisterAddresses[register_store.device_type].WEDNESDAY_PERIOD_1_START_HOUR,
+            "4Thu": RegisterAddresses[register_store.device_type].THURSDAY_PERIOD_1_START_HOUR,
+            "5Fri": RegisterAddresses[register_store.device_type].FRIDAY_PERIOD_1_START_HOUR,
+            "6Sat": RegisterAddresses[register_store.device_type].SATURDAY_PERIOD_1_START_HOUR,
+            "7Sun": RegisterAddresses[register_store.device_type].SUNDAY_PERIOD_1_START_HOUR
+        }
 
-    if register_store.device_type == DEVICE_TYPE_THERMOSTAT:
-        for dayname, startingregister in schedule_register_map.items():
-            for timeperiod in range(0,4):
-                time_register = startingregister + (timeperiod*4)
-                ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} StartTime"))
-    elif register_store.device_type == DEVICE_TYPE_TIMER:
-        for dayname, startingregister in schedule_register_map.items():
-            for timeperiod in range(0,4):
-                time_register = startingregister + (timeperiod*4)
-                ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} 1ON")) # Have to have 1ON to ensure that ON shows before OFF in HA
-                ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register + 2, f"{dayname} Period{timeperiod+1} 2OFF")) # Have to have 2OFF to ensure that ON shows before OFF in HA
+        if register_store.device_type == DEVICE_TYPE_THERMOSTAT:
+            for dayname, startingregister in schedule_register_map.items():
+                for timeperiod in range(0,4):
+                    time_register = startingregister + (timeperiod*4)
+                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} StartTime", entity_registry_enabled_default=False))
+        elif register_store.device_type == DEVICE_TYPE_TIMER:
+            for dayname, startingregister in schedule_register_map.items():
+                for timeperiod in range(0,4):
+                    time_register = startingregister + (timeperiod*4)
+                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register, f"{dayname} Period{timeperiod+1} 1ON", entity_registry_enabled_default=False)) # Have to have 1ON to ensure that ON shows before OFF in HA
+                    ScheduleTempRegisters.append(HeatmiserEdgeWritableRegisterTime(host, port, slave_id, name, register_store, time_register + 2, f"{dayname} Period{timeperiod+1} 2OFF", entity_registry_enabled_default=False)) # Have to have 2OFF to ensure that ON shows before OFF in HA
             
 
-    # Add all entities to HA
-    async_add_entities(ScheduleTempRegisters)
+        # Add all entities to HA
+        async_add_entities(ScheduleTempRegisters)
 
 
 
+    setup_device_entities(config_entry, gateway, create_entities)
 
-class HeatmiserEdgeWritableRegisterTime(TimeEntity):
+
+class HeatmiserEdgeWritableRegisterTime(DeviceEntityMixin, TimeEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
-    def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name):
+    def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name, entity_registry_enabled_default=True):
         """Initialize the register write."""
         self._host = host
         self._port = port
@@ -98,6 +100,7 @@ class HeatmiserEdgeWritableRegisterTime(TimeEntity):
         self._id = f"{DOMAIN}{self.register_store.identity_host}{self.register_store.identity_modbus_id}{self.register_store.device_type}"
 
         self._native_value = None
+        self._attr_entity_registry_enabled_default = entity_registry_enabled_default
 
 
 
@@ -105,7 +108,8 @@ class HeatmiserEdgeWritableRegisterTime(TimeEntity):
     def device_info(self) -> DeviceInfo:
         """Return the device info"""
         return DeviceInfo(
-            identifiers={(DOMAIN,self._id)},
+            identifiers={(DOMAIN, self._id), (DOMAIN, self.register_store.device_identifier)},
+                via_device_id=self.register_store.gateway.device_id,
                 name=self._device_name,
                 sw_version="1.0.0",
                 model="Edge",
@@ -151,33 +155,7 @@ class HeatmiserEdgeWritableRegisterTime(TimeEntity):
     async def async_set_value(self,value: time) -> None:
         """Update the current value."""
         _LOGGER.warning(f"Attempting to set time to {int(value.hour)}:{int(value.minute)}")
-        client = AsyncModbusTcpClient(self._host, port=self._port)
-        await client.connect()
-        await client.write_register(self._register_id, value=int(value.hour) , device_id=self._slave_id)
-        await client.write_register(self._register_id+1, value=int(value.minute) , device_id=self._slave_id)
-        client.close()
+        await self.register_store.write_register(self._register_id, int(value.hour), False)
+        await self.register_store.write_register(self._register_id+1, int(value.minute), False)
 
         self._native_value = value
-
-    async def async_added_to_hass(self) -> None:
-        """Register for updates from the register store when entity is added."""
-        self._remove_listener = self.register_store.add_update_listener(
-            lambda: self.async_schedule_update_ha_state(True)
-        )
-
-    async def async_will_remove_from_hass(self) -> None:
-        """Unregister update listener when entity is removed."""
-        remove = getattr(self, "_remove_listener", None)
-        if remove is not None:
-            remove()
-            self._remove_listener = None
-
-    # async def async_update(self) -> None:
-    #     _LOGGER.warning("Attempting to update time (skipping)")
-    #     # client = AsyncModbusTcpClient(self._host, port=self._port)
-    #     # await client.connect()
-    #     # value_result = await client.read_holding_registers(self._register_id, SINGLE_REGISTER, self._slave_id)
-    #     # self._current_temperature = value_result.registers[0]/10
-
-    #     # client.close()
-

@@ -3,9 +3,9 @@
     "name": "Heatmiser Edge Thermostat",
     "codeowners": ["@sftgunner"],
     "config_flow": true,
+    "dependencies": ["modbus"],
     "documentation": "https://github.com/sftgunner/heatmiseredge-integration",
     "iot_class": "local_polling",
     "issue_tracker": "https://github.com/sftgunner/heatmiseredge-integration/issues",
-    "requirements": ["modbus"],
-    "version": "1.5.3"
+    "version": "2.0.0"
 }
