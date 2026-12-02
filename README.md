@@ -2,19 +2,19 @@
 
 ## Overview
 
-This custom Home Assistant integration enables control and monitoring of Heatmiser Edge thermostats and timers via Modbus TCP. It supports temperature management, schedule editing, diagnostics, and more.
+This custom Home Assistant integration enables control and monitoring of [Heatmiser Edge thermostats and timers](https://www.heatmiser.com/modbus-thermostat-series/) via Modbus TCP. It supports temperature management, schedule editing, diagnostics, and more.
+
+<!-- ha-marketplace:exclude-start -->
 
 ## Installation
 
-1. **Clone or Download**
-   - Copy the `custom_components/heatmiser_edge` directory into your Home Assistant `custom_components` folder.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=sftgunner&repository=heatmiseredge-integration&category=integration)
 
-2. **Dependencies**
-   - Requires a Home Assistant version that provides the shared Modbus unit API.
-     Home Assistant installs the Modbus integration's dependencies automatically.
+Then follow the steps in ["Configuration"](#configuration) below.
 
-3. **Restart Home Assistant**
-   - After copying, restart Home Assistant to load the integration.
+This method allows for installing updates directly through HomeAssistant.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
@@ -137,10 +137,6 @@ Please see https://github.com/sftgunner/heatmiser-edge-frontend
 
 - See [`custom_components/heatmiser_edge`](custom_components/heatmiser_edge) for source code.
 - Issues and contributions: [GitHub Issue Tracker](https://github.com/sftgunner/heatmiseredge-integration/issues)
-
-## License
-
-See repository for license details.
 
 ---
 
