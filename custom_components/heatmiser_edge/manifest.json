@@ -1,7 +1,7 @@
 {
     "domain": "heatmiser_edge",
     "name": "Heatmiser Edge Thermostat",
-    "categories": ["climate"],
+    "categories": ["climate.thermostats_heating"],
     "codeowners": ["@sftgunner"],
     "config_flow": true,
     "dependencies": ["modbus"],
