@@ -99,9 +99,12 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         "heatmiser_edge", context={"source": "user"}
                     )
                     flow = await hass.config_entries.flow.async_configure(
+                        flow["flow_id"], {"next_step_id": "tcp"}
+                    )
+                    flow = await hass.config_entries.flow.async_configure(
                         flow["flow_id"], {"host": "test-gateway", "port": 502}
                     )
-                    self.assertEqual(len(flow["data_schema"].schema), 62)
+                    self.assertEqual(len(flow["data_schema"].schema), 64)
                     result = await hass.config_entries.flow.async_configure(
                         flow["flow_id"],
                         {"device_1": True, "name_1": "Online", "device_2": True, "name_2": "Offline"},
@@ -190,6 +193,9 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(factory.call_count, 1)
                         flow = await hass.config_entries.flow.async_init(
                             "heatmiser_edge", context={"source": "reconfigure", "entry_id": entry.entry_id}
+                        )
+                        flow = await hass.config_entries.flow.async_configure(
+                            flow["flow_id"], {"next_step_id": "tcp"}
                         )
                         flow = await hass.config_entries.flow.async_configure(
                             flow["flow_id"], {"host": "test-gateway", "port": 502}

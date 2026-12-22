@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import types
 import unittest
+import time
 
 
 PACKAGE = "heatmiser_edge_test"
@@ -75,6 +76,22 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.gateway.sent, self.gateway.received)
         self.assertEqual(self.gateway.errors, 0)
         self.assertEqual(len(self.one.registers), 218)
+
+    async def test_serial_interval_applies_between_devices_even_after_error(self):
+        self.gateway.request_interval = 0.051
+        times = []
+
+        async def fail():
+            times.append(time.monotonic())
+            raise OSError("failure")
+
+        async def succeed():
+            times.append(time.monotonic())
+
+        with self.assertRaises(OSError):
+            await self.gateway.request(self.one, fail)
+        await self.gateway.request(self.two, succeed)
+        self.assertGreaterEqual(times[1] - times[0], 0.051)
 
     async def test_error_response_then_recovery(self):
         self.bus.fail_ids.add(31)

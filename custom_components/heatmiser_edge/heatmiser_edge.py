@@ -23,7 +23,7 @@ _T = TypeVar("_T")
 class Gateway:
     """Track requests from this integration on a shared Modbus connection."""
 
-    def __init__(self, host: str, port: int, identity: str) -> None:
+    def __init__(self, host: str, port: int | None, identity: str, request_interval: float = 0) -> None:
         self.host = host
         self.port = port
         self.identity = identity
@@ -34,6 +34,12 @@ class Gateway:
         self.errors = 0
         self.listeners: list[Callable[[], None]] = []
         self.stores: dict[int, heatmiser_edge_register_store] = {}
+        self.request_interval = request_interval
+        self._last_request_end: float | None = None
+
+    @property
+    def address(self) -> str:
+        return self.host if self.port is None else f"{self.host}:{self.port}"
 
     def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
         self.listeners.append(listener)
@@ -47,6 +53,10 @@ class Gateway:
         self, store: heatmiser_edge_register_store, operation: Callable[[], Awaitable[_T]]
     ) -> _T:
         async with self.lock:
+            if self._last_request_end is not None:
+                delay = self.request_interval - (time.monotonic() - self._last_request_end)
+                if delay > 0:
+                    await asyncio.sleep(delay)
             self.sent += 1
             store.last_sent = datetime.now(timezone.utc)
             self.notify()
@@ -66,6 +76,7 @@ class Gateway:
                 store.set_accessible(False)
                 raise
             finally:
+                self._last_request_end = time.monotonic()
                 self.notify()
                 store.notify_status()
 

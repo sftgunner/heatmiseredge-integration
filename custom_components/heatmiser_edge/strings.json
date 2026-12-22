@@ -3,16 +3,30 @@
     "step": {
       "user": {
         "title": "Heatmiser gateway",
+        "menu_options": {
+          "tcp": "Modbus TCP",
+          "serial": "Serial (RS-485)"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Heatmiser gateway",
+        "menu_options": {
+          "tcp": "Modbus TCP",
+          "serial": "Serial (RS-485)"
+        }
+      },
+      "tcp": {
+        "title": "Modbus TCP connection",
         "data": {
           "host": "Gateway hostname / IP address",
           "port": "Gateway port"
         }
       },
-      "reconfigure": {
-        "title": "Reconfigure Heatmiser gateway",
+      "serial": {
+        "title": "Serial RS-485 connection",
+        "description": "Choose a local serial port or an ESPHome serial proxy such as Connect AUX-2. The connection uses 9600 baud, 8 data bits, no parity and 1 stop bit.",
         "data": {
-          "host": "Gateway hostname / IP address",
-          "port": "Gateway port"
+          "device": "Serial port"
         }
       },
       "devices": {
@@ -80,12 +94,15 @@
           "device_30": "Add device 30",
           "name_30": "Device 30 name",
           "device_31": "Add device 31",
-          "name_31": "Device 31 name"
+          "name_31": "Device 31 name",
+          "device_32": "Add device 32",
+          "name_32": "Device 32 name"
         }
       }
     },
     "error": {
       "invalid_host": "Enter a gateway hostname or IP address",
+      "invalid_device": "Select a serial port",
       "name_required": "Enter a name for the selected device"
     },
     "abort": {

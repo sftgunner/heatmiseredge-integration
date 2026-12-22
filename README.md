@@ -2,7 +2,7 @@
 
 ## Overview
 
-This custom Home Assistant integration enables control and monitoring of [Heatmiser Edge thermostats and timers](https://www.heatmiser.com/modbus-thermostat-series/) via Modbus TCP. It supports temperature management, schedule editing, diagnostics, and more.
+This custom Home Assistant integration enables control and monitoring of [Heatmiser Edge thermostats and timers](https://www.heatmiser.com/modbus-thermostat-series/) via Modbus TCP or serial Modbus RTU (RS-485). It supports temperature management, schedule editing, diagnostics, and more.
 
 <!-- ha-marketplace:exclude-start -->
 
@@ -22,13 +22,21 @@ Configuration is handled via the Home Assistant UI:
 
 1. Go to **Settings > Devices & Services > Integrations**.
 2. Click **Add Integration** and search for "Heatmiser Edge".
-3. Enter the gateway details:
-   - **Hostname / IP Address**: IP of your Modbus TCP bridge (e.g., Waveshare RS485 TO POE ETH (B)).
-   - **Port**: Usually `502`.
-4. Select each attached device (Modbus ID 1–31) and enter its friendly name.
+3. Choose **Modbus TCP** and enter the bridge hostname/IP address and port
+   (usually `502`), or choose **Serial (RS-485)** and select a serial port.
+   The serial connection uses Modbus RTU at 9600 baud, 8 data bits, no parity,
+   and 1 stop bit.
+4. Select each attached device (Modbus ID 1–32) and enter its friendly name.
    Use one integration entry per gateway. Reconfigure the entry to change its
    connection settings or the selected devices. Deselecting a device removes
    its device and entities from the registry.
+
+For [Connect AUX-2](https://support.nabucasa.com/hc/en-us/articles/40528804425245-Using-Connect-AUX-2-with-Modbus-devices),
+Home Assistant 2026.9 or newer, an AUX-2 configured through ESPHome, and its
+supported Waveshare USB TO RS485 (B) adapter are required. Wire the adapter to
+the Heatmiser RS-485 bus, then select the AUX-2 **USB Serial Port** in the
+serial connection step. Existing TCP entries continue to work and can be
+reconfigured to use serial while retaining their existing device identities.
 
 Existing per-device entries must be removed and recreated as a single gateway
 entry; they are not migrated automatically. Removing entries may remove Home
@@ -51,7 +59,7 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
   or retried by the shared connection, so counts and timestamps are not
   necessarily wire-level message counts or times.
 - **Gateway communication**: Home Assistant shares and serializes the Modbus
-  TCP connection with other integrations using the same gateway. Devices are
+  TCP or serial connection with other integrations using the same connection. Devices are
   polled sequentially approximately once a minute; an offline device is
   retried on subsequent polls.
 - **Keylock Configuration**: Set or clear keylock password.
@@ -130,7 +138,7 @@ Please see https://github.com/sftgunner/heatmiser-edge-frontend
 
 ## Troubleshooting
 
-- If you cannot connect, check wiring, IP address, port, and MODBUS ID.
+- If you cannot connect, check wiring, serial port or IP address and port, and Modbus ID.
 - For advanced diagnostics, use the backup/restore tools in the `tools/` folder.
 
 ## Development

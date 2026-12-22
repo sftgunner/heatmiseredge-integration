@@ -5,7 +5,7 @@ import logging
 import asyncio
 from contextlib import AsyncExitStack
 from datetime import timedelta
-from modbus_connection import ModbusError, ModbusTcpParams
+from modbus_connection import ModbusError, ModbusSerialParams, ModbusTcpParams
 from homeassistant.components.modbus import async_get_unit
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
@@ -610,8 +610,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryError(
             "Legacy per-device entry: remove existing Heatmiser Edge entries and add one gateway entry."
         )
-    gateway = Gateway(entry.data["host"], entry.data["port"], entry.entry_id)
-    params = ModbusTcpParams(host=gateway.host, port=gateway.port)
+    if entry.data.get("type", TYPE_TCP) == TYPE_SERIAL:
+        gateway = Gateway(entry.data["device"], None, entry.entry_id, request_interval=0.051)
+        params = ModbusSerialParams(
+            device=gateway.host, baudrate=9600, bytesize=8, parity="N", stopbits=1
+        )
+        model = "Modbus RTU serial connection"
+    else:
+        gateway = Gateway(entry.data["host"], entry.data["port"], entry.entry_id)
+        params = ModbusTcpParams(host=gateway.host, port=gateway.port)
+        model = "Modbus TCP gateway"
     for device_id, device in entry.data["devices"].items():
         unit = async_get_unit(hass, entry, params, int(device_id))
         store = heatmiser_edge_register_store(
@@ -633,9 +641,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     gateway_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, gateway.identity)},
-        name=f"Heatmiser gateway {gateway.host}:{gateway.port}",
+        name=f"Heatmiser gateway {gateway.address}",
         manufacturer="Heatmiser Edge",
-        model="Modbus TCP gateway",
+        model=model,
     )
     gateway.device_id = gateway_device.id
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS_ALL)
@@ -645,7 +653,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 await store.async_update()
             except (OSError, asyncio.TimeoutError, ModbusError) as ex:
-                _LOGGER.warning("Unable to update device %s on %s:%s: %s", store._slave_id, gateway.host, gateway.port, ex)
+                _LOGGER.warning("Unable to update device %s on %s: %s", store._slave_id, gateway.address, ex)
 
     gateway.poll_task = hass.async_create_task(poll())
 

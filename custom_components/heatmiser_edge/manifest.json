@@ -4,7 +4,7 @@
     "categories": ["climate.thermostats_heating"],
     "codeowners": ["@sftgunner"],
     "config_flow": true,
-    "dependencies": ["modbus"],
+    "dependencies": ["modbus", "usb"],
     "documentation": "https://github.com/sftgunner/heatmiseredge-integration",
     "iot_class": "local_polling",
     "issue_tracker": "https://github.com/sftgunner/heatmiseredge-integration/issues",

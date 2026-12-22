@@ -1,6 +1,9 @@
 from enum import IntEnum
 
 DOMAIN = "heatmiser_edge"
+TYPE_TCP = "tcp"
+TYPE_SERIAL = "serial"
+MAX_DEVICE_ID = 32
 
 # Register addresses courtesy of EDGE-RS485-MODBUS-Communication-protocol-V1.8
 

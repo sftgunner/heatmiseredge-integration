@@ -1,11 +1,12 @@
 """Exercise the schedule services without a running Home Assistant."""
+import asyncio
 import importlib.util
 from pathlib import Path
 import sys
 import time
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from test_gateway import edge
 from test_schedule_cache import Unit
@@ -77,6 +78,46 @@ class ScheduleServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def call(self, service, **data):
         return await self.services[service](types.SimpleNamespace(data=data))
+
+    async def test_serial_setup_uses_shared_rtu_connection_for_all_units(self):
+        requests = []
+        integration = self.integration
+        integration.async_get_unit = lambda hass, entry, params, unit_id: (
+            requests.append((params, unit_id)) or object()
+        )
+        integration.dr.async_entries_for_config_entry = lambda registry, entry_id: []
+        integration.dr.async_get(None).async_get_or_create = lambda **kwargs: types.SimpleNamespace(id="gateway")
+        integration.async_track_time_interval = lambda *args: lambda: None
+        entry = types.SimpleNamespace(
+            entry_id="serial-entry",
+            data={
+                "type": "serial", "device": "/dev/ttyUSB0",
+                "devices": {
+                    "3": {"name": "Room", "identity_host": "old"},
+                    "32": {"name": "Timer", "identity_host": "serial:/dev/ttyUSB0"},
+                },
+            },
+            async_on_unload=lambda callback: None,
+        )
+        hass = types.SimpleNamespace(
+            data={},
+            config_entries=types.SimpleNamespace(async_forward_entry_setups=AsyncMock()),
+            async_create_task=asyncio.create_task,
+        )
+        self.assertTrue(await integration.async_setup_entry(hass, entry))
+        gateway = hass.data["heatmiser_edge"][entry.entry_id]
+        gateway.poll_task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await gateway.poll_task
+        self.assertEqual([unit for _, unit in requests], [3, 32])
+        self.assertIs(requests[0][0], requests[1][0])
+        params = requests[0][0]
+        self.assertEqual(
+            (params.device, params.baudrate, params.bytesize, params.parity, params.stopbits, params.framer),
+            ("/dev/ttyUSB0", 9600, 8, "N", 1, "rtu"),
+        )
+        self.assertEqual(gateway.request_interval, 0.051)
+        self.assertEqual(gateway.stores[3].identity_host, "old")
 
     async def test_cached_response_and_conflict_is_atomic(self):
         result = await self.call("get_schedules", devices=["1", "2"])
