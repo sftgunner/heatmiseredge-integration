@@ -115,6 +115,28 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.two.last_sent)
         self.assertIsNone(self.two.last_received)
 
+    async def test_ping_failure_then_recovery_without_identification_or_cache_changes(self):
+        self.bus.fail_ids.add(31)
+        with self.assertRaises(edge.ModbusExceptionError):
+            await self.two.async_ping()
+        self.assertFalse(self.two.accessible)
+        self.assertEqual((self.gateway.sent, self.gateway.received, self.two.errors), (1, 1, 1))
+
+        self.bus.fail_ids.clear()
+        await self.two.async_ping()
+        self.assertEqual(self.bus.requests, [(1, 1, 31), (1, 1, 31)])
+        self.assertTrue(self.two.accessible)
+        self.assertIsNone(self.two.device_type)
+        self.assertTrue(all(value is None for value in self.two.registers))
+        self.assertEqual((self.gateway.sent, self.gateway.received, self.two.errors), (2, 2, 1))
+
+    async def test_ping_short_response_is_counted_as_error(self):
+        self.bus.short = True
+        with self.assertRaises(edge.ModbusProtocolError):
+            await self.one.async_ping()
+        self.assertFalse(self.one.accessible)
+        self.assertEqual((self.gateway.sent, self.gateway.received, self.gateway.errors, self.one.errors), (1, 0, 1, 1))
+
     async def test_short_response_is_not_cached(self):
         observed = []
         self.one.add_status_listener(lambda: observed.append(self.one.errors))

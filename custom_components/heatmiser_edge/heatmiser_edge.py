@@ -116,6 +116,17 @@ class heatmiser_edge_register_store:
     def device_identifier(self) -> str:
         return f"{DOMAIN}_device_{self.gateway.identity}_{self._slave_id}"
 
+    async def async_ping(self) -> None:
+        """Read a common status register without changing cached values."""
+        async def read_status() -> None:
+            result = await self.unit.read_holding_registers(
+                int(ThermostatRegisterAddresses.RELAY_STATUS_RD), 1
+            )
+            if len(result) != 1:
+                raise ModbusProtocolError(f"Short register response from device {self._slave_id}")
+
+        await self.gateway.request(self, read_status)
+
     async def write_register(self, register: int, value: int, refresh_values_after_writing: bool) -> None:
         await self.gateway.request(self, lambda: self.unit.write_register(int(register), int(value)))
         if refresh_values_after_writing:

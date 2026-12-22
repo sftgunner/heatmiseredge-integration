@@ -55,6 +55,9 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
   its Modbus device ID, accessibility, and the times of its last API request
   and completed response. The gateway also exposes each downstream Modbus
   ID's last received message time and communication error count.
+  Each device also has a diagnostic **Ping** button that remains available
+  when it is offline and reads its relay status register. Ping updates the
+  communication diagnostics but does not refresh the device's cached values.
   Exception responses count as responses and errors. Requests may be queued
   or retried by the shared connection, so counts and timestamps are not
   necessarily wire-level message counts or times.

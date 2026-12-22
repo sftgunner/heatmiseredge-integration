@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
+from modbus_connection import ModbusError
 import voluptuous as vol
 
 from .const import *
@@ -23,6 +25,7 @@ from homeassistant.const import (
     EntityCategory,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -40,7 +43,10 @@ async def async_setup_entry(
 ) -> None:
     """Add cover for passed config_entry in HA."""
     gateway = hass.data[DOMAIN][config_entry.entry_id]
-    async_add_entities([HeatmiserEdgeResetGatewayErrorsButton(gateway)])
+    async_add_entities(
+        [HeatmiserEdgeResetGatewayErrorsButton(gateway)]
+        + [HeatmiserEdgePingButton(store) for store in gateway.stores.values()]
+    )
 
     def create_entities(register_store):
         if register_store.device_type != DEVICE_TYPE_THERMOSTAT:
@@ -77,6 +83,37 @@ async def async_setup_entry(
         async_add_entities(ScheduleTempRegisters)
 
     setup_device_entities(config_entry, gateway, create_entities)
+
+
+class HeatmiserEdgePingButton(ButtonEntity):
+    """Ping a device even when it is inaccessible or not yet identified."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
+
+    def __init__(self, store: heatmiser_edge_register_store):
+        self.store = store
+        self._attr_name = f"{store.name} Ping"
+        self._attr_unique_id = f"{store.device_identifier}_ping"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        return DeviceInfo(
+            identifiers={(DOMAIN, self.store.device_identifier)},
+            via_device_id=self.store.gateway.device_id,
+            name=self.store.name,
+            manufacturer="Heatmiser",
+            model="Edge",
+        )
+
+    async def async_press(self) -> None:
+        """Ping the device and report any communication failure."""
+        try:
+            await self.store.async_ping()
+        except (OSError, asyncio.TimeoutError, ModbusError) as err:
+            raise HomeAssistantError(
+                f"Unable to ping Modbus device {self.store._slave_id}: {err}"
+            ) from err
 
 
 class HeatmiserEdgeResetGatewayErrorsButton(ButtonEntity):

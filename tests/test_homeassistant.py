@@ -13,6 +13,7 @@ if importlib.util.find_spec("homeassistant") is not None:
     from homeassistant.components.modbus import async_get_temporary_unit
     from homeassistant.components.modbus import connection as modbus_connection
     from homeassistant.core import HomeAssistant
+    from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
     from modbus_connection import ModbusExceptionError, ModbusTcpParams
@@ -174,14 +175,33 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                     )
                     self.assertEqual(hass.states.get(total_errors.entity_id).state, "2")
 
+                    target = next(device for device in devices if device.name == "Offline")
+                    ping = next(
+                        entity for entity in er.async_entries_for_device(registry_entities, target.id)
+                        if entity.unique_id == f"{gateway.stores[2].device_identifier}_ping"
+                    )
+                    self.assertEqual(ping.entity_category.value, "diagnostic")
+                    self.assertNotEqual(hass.states.get(ping.entity_id).state, "unavailable")
+                    with self.assertRaises(HomeAssistantError):
+                        await hass.services.async_call(
+                            "button", "press", {"entity_id": ping.entity_id}, blocking=True
+                        )
+                    self.assertNotEqual(hass.states.get(ping.entity_id).state, "unavailable")
+                    self.assertEqual(gateway.stores[2].errors, 3)
+
                     connection.for_unit(2).fail_requests(None)
+                    await hass.services.async_call(
+                        "button", "press", {"entity_id": ping.entity_id}, blocking=True
+                    )
+                    await hass.async_block_till_done(wait_background_tasks=True)
+                    self.assertEqual(hass.states.get("binary_sensor.offline_accessible").state, "on")
+                    self.assertIsNone(gateway.stores[2].device_type)
                     await gateway.stores[2].async_update()
                     await hass.async_block_till_done(wait_background_tasks=True)
                     self.assertEqual(hass.states.get("binary_sensor.offline_accessible").state, "on")
-                    self.assertEqual(hass.states.get(error_entities[2].entity_id).state, "2")
+                    self.assertEqual(hass.states.get(error_entities[2].entity_id).state, "3")
                     self.assertEqual(len(hass.states.async_all("climate")), 1)
                     self.assertEqual(len(hass.states.async_all("switch")), 1)
-                    target = next(device for device in devices if device.name == "Offline")
                     await hass.services.async_call(
                         "heatmiser_edge", "write_register",
                         {"device": [target.id], "register": 50, "value": 7},
