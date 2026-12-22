@@ -49,6 +49,14 @@ class Gateway:
         for listener in list(self.listeners):
             listener()
 
+    def reset_errors(self) -> None:
+        """Reset gateway and downstream device communication error counters."""
+        self.errors = 0
+        for store in self.stores.values():
+            store.errors = 0
+            store.notify_status()
+        self.notify()
+
     async def request(
         self, store: heatmiser_edge_register_store, operation: Callable[[], Awaitable[_T]]
     ) -> _T:

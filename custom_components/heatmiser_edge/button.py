@@ -40,6 +40,7 @@ async def async_setup_entry(
 ) -> None:
     """Add cover for passed config_entry in HA."""
     gateway = hass.data[DOMAIN][config_entry.entry_id]
+    async_add_entities([HeatmiserEdgeResetGatewayErrorsButton(gateway)])
 
     def create_entities(register_store):
         if register_store.device_type != DEVICE_TYPE_THERMOSTAT:
@@ -76,6 +77,28 @@ async def async_setup_entry(
         async_add_entities(ScheduleTempRegisters)
 
     setup_device_entities(config_entry, gateway, create_entities)
+
+
+class HeatmiserEdgeResetGatewayErrorsButton(ButtonEntity):
+    """Reset gateway and device communication error counters."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_should_poll = False
+
+    def __init__(self, gateway):
+        self.gateway = gateway
+        self._attr_name = "Reset error counters"
+        self._attr_translation_key = "reset_errors"
+        self._attr_unique_id = f"{gateway.identity}_reset_errors"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Return the gateway device info."""
+        return DeviceInfo(identifiers={(DOMAIN, self.gateway.identity)})
+
+    async def async_press(self) -> None:
+        """Reset communication error counters."""
+        self.gateway.reset_errors()
 
 
 class HeatmiserEdgeClearTimePeriodButton(DeviceEntityMixin, ButtonEntity):

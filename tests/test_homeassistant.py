@@ -139,6 +139,7 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                             f"{gateway.identity}_sent",
                             f"{gateway.identity}_received",
                             f"{gateway.identity}_errors",
+                            f"{gateway.identity}_reset_errors",
                             f"{gateway.identity}_modbus_1_last_received",
                             f"{gateway.identity}_modbus_2_last_received",
                             f"{gateway.identity}_modbus_1_errors",

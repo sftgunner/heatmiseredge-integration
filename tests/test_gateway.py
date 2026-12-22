@@ -139,6 +139,24 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.gateway.errors, self.one.errors, self.two.errors), (1, 0, 1))
         self.assertEqual(observed[-1], 1)
 
+    async def test_reset_errors_clears_gateway_and_device_counters(self):
+        gateway_observed = []
+        device_observed = []
+        self.gateway.add_listener(lambda: gateway_observed.append(self.gateway.errors))
+        self.two.add_status_listener(lambda: device_observed.append(self.two.errors))
+
+        async def fail():
+            raise OSError("write failed")
+
+        with self.assertRaises(OSError):
+            await self.gateway.request(self.two, fail)
+        self.assertEqual((self.gateway.errors, self.one.errors, self.two.errors), (1, 0, 1))
+
+        self.gateway.reset_errors()
+        self.assertEqual((self.gateway.errors, self.one.errors, self.two.errors), (0, 0, 0))
+        self.assertEqual(gateway_observed[-1], 0)
+        self.assertEqual(device_observed[-1], 0)
+
     async def test_device_entities_created_once_after_recovery(self):
         callbacks = []
         entry = types.SimpleNamespace(async_on_unload=callbacks.append)

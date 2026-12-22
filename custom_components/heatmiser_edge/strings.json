@@ -1,4 +1,11 @@
 {
+  "entity": {
+    "button": {
+      "reset_errors": {
+        "name": "Reset error counters"
+      }
+    }
+  },
   "config": {
     "step": {
       "user": {
