@@ -229,6 +229,87 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(gateway_observed[-1], 0)
         self.assertEqual(device_observed[-1], 0)
 
+    @unittest.skipIf(importlib.util.find_spec("homeassistant") is None, "Home Assistant is not installed")
+    async def test_communication_counters_support_numeric_statistics(self):
+        importlib.import_module("homeassistant")
+        sensor = importlib.import_module(f"{PACKAGE}.sensor")
+        counters = [
+            sensor.HeatmiserEdgeGatewayStatistic(self.gateway, field, field)
+            for field in ("sent", "received", "errors")
+        ]
+        counters.append(sensor.HeatmiserEdgeGatewayDeviceErrors(self.gateway, self.two))
+        self.gateway.sent, self.gateway.received, self.gateway.errors, self.two.errors = 8, 6, 2, 1
+        self.assertEqual([counter.native_value for counter in counters], [8, 6, 2, 1])
+        for counter in counters:
+            self.assertIsInstance(counter.native_value, int)
+            self.assertEqual(counter.capability_attributes["state_class"], "total_increasing")
+        self.gateway.reset_errors()
+        self.assertEqual([counter.native_value for counter in counters], [8, 6, 0, 0])
+
+    @unittest.skipIf(importlib.util.find_spec("homeassistant") is None, "Home Assistant is not installed")
+    async def test_gateway_connection_type_diagnostic_is_registered(self):
+        importlib.import_module("homeassistant")
+        sensor = importlib.import_module(f"{PACKAGE}.sensor")
+        for host, port, expected in (
+            ("/dev/ttyUSB0", None, "Serial"),
+            ("socket://gateway:502", None, "Serial"),
+            ("gateway", 502, "TCP"),
+        ):
+            with self.subTest(host=host):
+                gateway = edge.Gateway(host, port, "entry")
+                hass = types.SimpleNamespace(data={sensor.DOMAIN: {"entry": gateway}})
+                entry = types.SimpleNamespace(entry_id="entry")
+                entities = []
+                with (
+                    patch.object(sensor.er, "async_get"),
+                    patch.object(sensor.er, "async_entries_for_config_entry", return_value=[]),
+                    patch.object(sensor, "setup_device_entities"),
+                ):
+                    await sensor.async_setup_entry(hass, entry, entities.extend)
+                entity = next(entity for entity in entities if entity.unique_id == "entry_connection_type")
+                self.assertEqual(entity.native_value, expected)
+                self.assertEqual(entity.entity_category, "diagnostic")
+                self.assertEqual(entity.device_info, sensor.DeviceInfo(identifiers={(sensor.DOMAIN, "entry")}))
+                self.assertFalse(entity.should_poll)
+
+    @unittest.skipIf(importlib.util.find_spec("homeassistant") is None, "Home Assistant is not installed")
+    async def test_diagnostic_entities_are_hidden_but_enabled_by_default(self):
+        importlib.import_module("homeassistant")
+        sensor = importlib.import_module(f"{PACKAGE}.sensor")
+        button = importlib.import_module(f"{PACKAGE}.button")
+        ping = button.HeatmiserEdgePingButton(self.one)
+        self.assertFalse(ping.entity_registry_visible_default)
+        self.assertTrue(ping.entity_registry_enabled_default)
+        reset = button.HeatmiserEdgeResetGatewayErrorsButton(self.gateway)
+        self.assertTrue(reset.entity_registry_visible_default)
+
+        for device_type in (edge.DEVICE_TYPE_THERMOSTAT, edge.DEVICE_TYPE_TIMER):
+            with self.subTest(device_type=device_type):
+                gateway = edge.Gateway("gateway", 502, "entry")
+                store = edge.heatmiser_edge_register_store(gateway, self.bus.unit(1), 1, "Room", "gateway")
+                store.device_type = device_type
+                gateway.stores[1] = store
+                hass = types.SimpleNamespace(data={sensor.DOMAIN: {"entry": gateway}})
+                entry = types.SimpleNamespace(entry_id="entry", async_on_unload=lambda callback: None)
+                entities = []
+                with (
+                    patch.object(sensor.er, "async_get"),
+                    patch.object(sensor.er, "async_entries_for_config_entry", return_value=[]),
+                ):
+                    await sensor.async_setup_entry(hass, entry, entities.extend)
+                registers = {
+                    entity._register_id: entity for entity in entities
+                    if isinstance(entity, sensor.HeatmiserEdgeReadableRegisterGeneric)
+                }
+                self.assertFalse(registers[0].entity_registry_visible_default)
+                self.assertTrue(registers[0].entity_registry_enabled_default)
+                current_schedule = int(edge.RegisterAddresses[device_type].CURRENT_SCHEDULE_RD)
+                self.assertTrue(registers[current_schedule].entity_registry_visible_default)
+                if device_type == edge.DEVICE_TYPE_THERMOSTAT:
+                    self.assertFalse(registers[14].entity_registry_visible_default)
+                    self.assertTrue(registers[14].entity_registry_enabled_default)
+                    self.assertTrue(registers[15].entity_registry_visible_default)
+
     async def test_device_entities_created_once_after_recovery(self):
         callbacks = []
         entry = types.SimpleNamespace(async_on_unload=callbacks.append)
@@ -244,6 +325,28 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(created, [self.one])
         for remove in callbacks:
             remove()
+
+    @unittest.skipIf(importlib.util.find_spec("homeassistant") is None, "Home Assistant is not installed")
+    async def test_thermostat_hvac_action_tracks_relay_and_power(self):
+        importlib.import_module("homeassistant")
+        climate = importlib.import_module(f"{PACKAGE}.climate")
+        thermostat = climate.HeatmiserEdgeThermostat("gateway", 502, 1, "One", self.one)
+        relay = int(edge.ThermostatRegisterAddresses.RELAY_STATUS_RD)
+        power = int(edge.ThermostatRegisterAddresses.THERMOSTAT_ON_OFF_MODE)
+        for relay_value, power_value, action in (
+            (1, 1, climate.HVACAction.HEATING),
+            (0, 1, climate.HVACAction.IDLE),
+            (0, 0, climate.HVACAction.OFF),
+            (1, 0, climate.HVACAction.HEATING),
+            (None, 1, None),
+        ):
+            with self.subTest(relay=relay_value, power=power_value):
+                self.one.registers[relay] = relay_value
+                self.one.registers[power] = power_value
+                self.assertEqual(thermostat.hvac_action, action)
+        self.one.registers[relay] = 2
+        with self.assertLogs(f"{PACKAGE}.climate", level="WARNING"):
+            self.assertIsNone(thermostat.hvac_action)
 
     @unittest.skipIf(importlib.util.find_spec("homeassistant") is None, "Home Assistant is not installed")
     async def test_timer_updates_from_cache_without_scheduling_a_second_poll(self):
