@@ -216,7 +216,10 @@ class heatmiser_edge_register_store:
 
         async with self._refresh_lock:
             values = {}
-            for group in (written, addresses - written):
+            for index, group in enumerate((written, addresses - written)):
+                if index == 1 and written and group:
+                    # Delay related register reads by 1000ms to give the thermostat a chance to update its internal state
+                    await asyncio.sleep(1)
                 remaining = sorted(group)
                 while remaining:
                     start = remaining.pop(0)

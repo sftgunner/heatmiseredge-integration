@@ -114,6 +114,26 @@ class ScheduleCacheTests(unittest.IsolatedAsyncioTestCase):
             await self.store.write_register(32, 1, True)
         self.assertEqual(self.store.registers[6], 175)
 
+    async def test_auxiliary_reads_wait_100ms_after_all_written_reads(self):
+        events = []
+        read_registers = self.unit.read_holding_registers
+
+        async def record_reads(address, count):
+            start = time.monotonic()
+            result = await read_registers(address, count)
+            events.append((address, start, time.monotonic()))
+            return result
+
+        with patch.object(self.unit, "read_holding_registers", side_effect=record_reads):
+            await self.store.write_register_range(50, list(range(21)), True)
+        self.assertEqual([event[0] for event in events], [50, 60, 70, 1, 6])
+        self.assertGreaterEqual(events[3][1] - events[2][2], 0.1)
+
+    async def test_no_delay_when_there_are_no_auxiliary_reads(self):
+        with patch.object(edge.asyncio, "sleep") as sleep:
+            await self.store.write_register(53, 7, True)
+        sleep.assert_not_awaited()
+
     async def test_written_register_is_not_reread_as_related_status(self):
         with patch.object(self.unit, "read_holding_registers", wraps=self.unit.read_holding_registers) as read:
             await self.store.async_refresh_registers({6, 32})
