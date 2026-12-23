@@ -25,7 +25,10 @@ Configuration is handled via the Home Assistant UI:
 3. Choose **Modbus TCP** and enter the bridge hostname/IP address and port
    (usually `502`), or choose **Serial (RS-485)** and select a serial port.
    The serial connection uses Modbus RTU at 9600 baud, 8 data bits, no parity,
-   and 1 stop bit.
+   and 1 stop bit. Configure the maximum attempts and communication timings
+   as needed; the defaults are five total attempts, a 0.051 s request interval,
+    a 0.1 s response timeout, and 0.05 s message spacing. These defaults also
+    apply to existing entries; TCP entries previously had no request interval.
 4. Select each attached device (Modbus ID 1–32) and enter its friendly name.
    Use one integration entry per gateway. Reconfigure the entry to change its
    connection settings or the selected devices. Deselecting a device removes
@@ -63,8 +66,16 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
   necessarily wire-level message counts or times.
 - **Gateway communication**: Home Assistant shares and serializes the Modbus
   TCP or serial connection with other integrations using the same connection. Devices are
-  polled sequentially approximately once a minute; an offline device is
-  retried on subsequent polls.
+  polled sequentially approximately once a minute. A timed-out read or write
+  is retried up to the configured total number of attempts before moving on.
+  Each timed-out attempt increments the error counters; a subsequent success
+  leaves the device accessible. Other errors are not retried. The request
+  interval applies between attempts across this gateway. The response
+  timeout and per-device message spacing are requested on the shared
+  connection; another consumer may require a longer timeout, and reducing a
+  timeout on an open shared connection takes effect on reconnection. A short
+  timeout may cause errors for slow responses. A timed-out write may already
+  have taken effect, so retrying it can repeat the command.
 - **Keylock Configuration**: Set or clear keylock password.
 - **Entity Types**: Climate, Number, Time, Button, Sensor, Binary Sensor, Switch, Select.
 
@@ -130,6 +141,32 @@ Additional utilities are provided in the `tools/` directory:
 - [`tools/backup_and_restore.py`](tools/backup_and_restore.py): Command-line tool to backup and restore all Modbus registers.
 - [`tools/backup_and_restore_gui.py`](tools/backup_and_restore_gui.py): GUI tool for register backup/restore.
 - [`tools/modbus_gui.py`](tools/modbus_gui.py): GUI tool to decode and display register files using built-in register maps.
+- [`tools/rs485_monitor.py`](tools/rs485_monitor.py): Standalone, passive Modbus RTU monitor.
+
+To run the monitor on a laptop with Python, Tkinter and pyserial installed:
+
+```sh
+python3 -m pip install pyserial
+python3 tools/rs485_monitor.py /dev/cu.usbserial-XXXXX
+```
+
+Replace the example with the USB adapter's serial port, or enter the port in
+the window. Click **Start** to monitor 9600 baud, 8N1 traffic. The monitor
+does not transmit and writes a uniquely named `rs485-capture-*.log` file in
+the current directory, with UTC timestamps and one byte per line. Stop the
+capture before disconnecting the adapter.
+
+The display decodes common read and write functions (01-06, 0F and 10), marks
+requests red when no matching response is seen within 100 ms or before the
+next request, and reports unparsed bytes. A capture ending before a response
+or timeout is marked separately. The monitor assumes one master and that both
+directions are visible; a function-05/06 response is identical to its request,
+so a repeated request or local echo can be mistaken for a response. An absent
+response does not prove the device failed to transmit: the monitor, wiring or
+capture location may have missed it. The response time column measures from
+the first captured request byte to the first captured response byte; it is
+blank when no matching response is seen. USB buffering makes this unsuitable
+for precise electrical timing measurements.
 
 ## Frontend interface (custom card)
 

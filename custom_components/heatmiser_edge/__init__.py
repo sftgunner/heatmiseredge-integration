@@ -610,21 +610,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryError(
             "Legacy per-device entry: remove existing Heatmiser Edge entries and add one gateway entry."
         )
+    request_interval = entry.data.get(CONF_REQUEST_INTERVAL, DEFAULT_REQUEST_INTERVAL)
+    max_attempts = entry.data.get(CONF_MAX_ATTEMPTS, DEFAULT_MAX_ATTEMPTS)
+    response_timeout = entry.data.get(CONF_RESPONSE_TIMEOUT, DEFAULT_RESPONSE_TIMEOUT)
+    message_spacing = entry.data.get(CONF_MESSAGE_SPACING, DEFAULT_MESSAGE_SPACING)
     if entry.data.get("type", TYPE_TCP) == TYPE_SERIAL:
-        gateway = Gateway(entry.data["device"], None, entry.entry_id, request_interval=0.051)
+        gateway = Gateway(
+            entry.data["device"], None, entry.entry_id,
+            request_interval=request_interval, max_attempts=max_attempts,
+        )
         params = ModbusSerialParams(
             device=gateway.host, baudrate=9600, bytesize=8, parity="N", stopbits=1
         )
         model = "Modbus RTU serial connection"
     else:
-        gateway = Gateway(entry.data["host"], entry.data["port"], entry.entry_id)
+        gateway = Gateway(
+            entry.data["host"], entry.data["port"], entry.entry_id,
+            request_interval=request_interval, max_attempts=max_attempts,
+        )
         params = ModbusTcpParams(host=gateway.host, port=gateway.port)
         model = "Modbus TCP gateway"
     for device_id, device in entry.data["devices"].items():
         unit = async_get_unit(hass, entry, params, int(device_id))
-        unit.require_timeout(0.1)
+        unit.require_timeout(response_timeout)
         entry.async_on_unload(lambda unit=unit: unit.require_timeout(None))
-        unit.set_message_spacing(0.05)
+        unit.set_message_spacing(message_spacing)
         entry.async_on_unload(lambda unit=unit: unit.set_message_spacing(0))
         store = heatmiser_edge_register_store(
             gateway, unit, int(device_id), device["name"], device["identity_host"]

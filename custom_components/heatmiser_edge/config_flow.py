@@ -1,6 +1,8 @@
 """Configuration flow for a Heatmiser Edge gateway."""
 from __future__ import annotations
 
+import sys
+
 from homeassistant import config_entries
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import SerialPortSelector
@@ -10,7 +12,27 @@ try:
 except ImportError:
     import voluptuous as vol
 
-from .const import DOMAIN, MAX_DEVICE_ID, TYPE_SERIAL, TYPE_TCP
+from .const import (
+    CONF_MAX_ATTEMPTS,
+    CONF_MESSAGE_SPACING,
+    CONF_REQUEST_INTERVAL,
+    CONF_RESPONSE_TIMEOUT,
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_MESSAGE_SPACING,
+    DEFAULT_REQUEST_INTERVAL,
+    DEFAULT_RESPONSE_TIMEOUT,
+    DOMAIN,
+    MAX_DEVICE_ID,
+    TYPE_SERIAL,
+    TYPE_TCP,
+)
+
+TIMING_DEFAULTS = {
+    CONF_MAX_ATTEMPTS: DEFAULT_MAX_ATTEMPTS,
+    CONF_REQUEST_INTERVAL: DEFAULT_REQUEST_INTERVAL,
+    CONF_RESPONSE_TIMEOUT: DEFAULT_RESPONSE_TIMEOUT,
+    CONF_MESSAGE_SPACING: DEFAULT_MESSAGE_SPACING,
+}
 
 
 def gateway_id(host: str, port: int) -> str:
@@ -78,9 +100,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _async_step_connection(self, connection_type, user_input):
         entry = self._reconfigure_entry
+        existing_settings = entry.data if entry else {}
         errors = {}
         if user_input is not None:
-            data = {"type": connection_type, **user_input}
+            settings = {
+                key: user_input.get(key, existing_settings.get(key, default))
+                for key, default in TIMING_DEFAULTS.items()
+            }
+            data = {"type": connection_type, **user_input, **settings}
             field = "device" if connection_type == TYPE_SERIAL else "host"
             data[field] = data[field].strip()
             if not data[field]:
@@ -108,6 +135,20 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required("host", default=values.get("host", "")): cv.string,
                 vol.Required("port", default=values.get("port", 502)): vol.All(cv.port, vol.Range(min=1)),
             }
+        settings = {
+            key: values.get(key, existing_settings.get(key, default))
+            for key, default in TIMING_DEFAULTS.items()
+        }
+        schema.update({
+            vol.Required(CONF_MAX_ATTEMPTS, default=settings[CONF_MAX_ATTEMPTS]):
+                vol.All(int, vol.Range(min=1)),
+            vol.Required(CONF_REQUEST_INTERVAL, default=settings[CONF_REQUEST_INTERVAL]):
+                vol.All(vol.Coerce(float), vol.Range(min=0, max=sys.float_info.max)),
+            vol.Required(CONF_RESPONSE_TIMEOUT, default=settings[CONF_RESPONSE_TIMEOUT]):
+                vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False, max=sys.float_info.max)),
+            vol.Required(CONF_MESSAGE_SPACING, default=settings[CONF_MESSAGE_SPACING]):
+                vol.All(vol.Coerce(float), vol.Range(min=0, max=sys.float_info.max)),
+        })
         return self.async_show_form(
             step_id=connection_type,
             data_schema=vol.Schema(schema),

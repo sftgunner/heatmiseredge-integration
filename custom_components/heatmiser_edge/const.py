@@ -4,6 +4,14 @@ DOMAIN = "heatmiser_edge"
 TYPE_TCP = "tcp"
 TYPE_SERIAL = "serial"
 MAX_DEVICE_ID = 32
+CONF_MAX_ATTEMPTS = "max_attempts"
+CONF_REQUEST_INTERVAL = "request_interval"
+CONF_RESPONSE_TIMEOUT = "response_timeout"
+CONF_MESSAGE_SPACING = "message_spacing"
+DEFAULT_MAX_ATTEMPTS = 5
+DEFAULT_REQUEST_INTERVAL = 0.051
+DEFAULT_RESPONSE_TIMEOUT = 0.1
+DEFAULT_MESSAGE_SPACING = 0.05
 
 # Register addresses courtesy of EDGE-RS485-MODBUS-Communication-protocol-V1.8
 

@@ -88,6 +88,37 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
             "1": {"name": "Kitchen", "identity_host": "gateway"},
             "32": {"name": "Room", "identity_host": "gateway"},
         })
+        self.assertEqual(
+            {key: result["data"][key] for key in flow_module.TIMING_DEFAULTS},
+            flow_module.TIMING_DEFAULTS,
+        )
+
+    async def test_timing_fields_validate_and_save_custom_values(self):
+        for connection_type, connection in (
+            ("tcp", {"host": "gateway", "port": 502}),
+            ("serial", {"device": "/dev/ttyUSB0"}),
+        ):
+            flow = flow_module.ConfigFlow()
+            flow.entries = []
+            step = getattr(flow, f"async_step_{connection_type}")
+            form = await step()
+            schema = form["data_schema"]
+            values = {
+                **connection, "max_attempts": 3, "request_interval": 0.02,
+                "response_timeout": 0.2, "message_spacing": 0.03,
+            }
+            await step(schema(values))
+            result = await flow.async_step_devices({})
+            for key, value in values.items():
+                self.assertEqual(result["data"][key], value)
+            for key, invalid in (
+                ("max_attempts", 0), ("max_attempts", 1.5),
+                ("request_interval", -1), ("response_timeout", 0),
+                ("message_spacing", float("inf")), ("request_interval", float("nan")),
+            ):
+                with self.subTest(connection_type=connection_type, key=key, invalid=invalid):
+                    with self.assertRaises(vol.Invalid):
+                        schema({**values, key: invalid})
 
     async def test_duplicate_gateway_is_rejected(self):
         self.flow.entries = [types.SimpleNamespace(entry_id="old", data={"host": "Gateway", "port": 502})]
@@ -123,16 +154,27 @@ class FlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_switch_tcp_to_serial_preserves_device_identity(self):
         self.flow.entry = types.SimpleNamespace(
             entry_id="current",
-            data={"host": "old", "port": 502, "devices": {"3": {"name": "Room", "identity_host": "old"}}},
+            data={
+                "host": "old", "port": 502,
+                "devices": {"3": {"name": "Room", "identity_host": "old"}},
+                "max_attempts": 2, "request_interval": 0.03,
+                "response_timeout": 0.4, "message_spacing": 0.02,
+            },
         )
         self.flow.entries = [self.flow.entry]
         menu = await self.flow.async_step_reconfigure()
         self.assertEqual(menu["menu_options"], ["tcp", "serial"])
-        await self.flow.async_step_serial({"device": "/dev/ttyUSB0"})
+        form = await self.flow.async_step_serial()
+        values = form["data_schema"]({"device": "/dev/ttyUSB0"})
+        self.assertEqual(values["max_attempts"], 2)
+        self.assertEqual(values["response_timeout"], 0.4)
+        await self.flow.async_step_serial(values)
         result = await self.flow.async_step_devices({"device_3": True, "name_3": "Room"})
         self.assertEqual(result["unique_id"], "serial:/dev/ttyUSB0")
         self.assertNotIn("host", result["data"])
         self.assertEqual(result["data"]["devices"]["3"]["identity_host"], "old")
+        for key in flow_module.TIMING_DEFAULTS:
+            self.assertEqual(result["data"][key], self.flow.entry.data[key])
 
     async def test_switch_serial_to_tcp_rejects_existing_gateway(self):
         self.flow.entry = types.SimpleNamespace(

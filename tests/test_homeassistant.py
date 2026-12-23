@@ -25,6 +25,73 @@ else:
 
 @unittest.skipIf(HomeAssistant is None, "Home Assistant is not installed")
 class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gateway_times_out_silent_device_after_100ms(self):
+        requested = asyncio.Event()
+        request_at = None
+        clients = []
+
+        async def serve(reader, writer):
+            nonlocal request_at
+            clients.append(writer)
+            try:
+                header = await reader.readexactly(7)
+                length = struct.unpack(">HHHB", header)[2]
+                await reader.readexactly(length - 1)
+                request_at = time.monotonic()
+                requested.set()
+                await reader.read()
+            except asyncio.IncompleteReadError:
+                pass
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        try:
+            port = server.sockets[0].getsockname()[1]
+            with tempfile.TemporaryDirectory(prefix="heatmiser-ha-test-") as directory:
+                custom = Path(directory) / "custom_components"
+                custom.mkdir()
+                (custom / "heatmiser_edge").symlink_to(
+                    Path(__file__).resolve().parents[1] / "custom_components" / "heatmiser_edge"
+                )
+                hass = HomeAssistant(directory)
+                hass.config.skip_pip = True
+                loader.async_setup(hass)
+                try:
+                    self.assertIsNotNone(await bootstrap.async_from_config_dict({}, hass))
+                    await hass.async_start()
+                    flow = await hass.config_entries.flow.async_init(
+                        "heatmiser_edge", context={"source": "user"}
+                    )
+                    flow = await hass.config_entries.flow.async_configure(
+                        flow["flow_id"], {"next_step_id": "tcp"}
+                    )
+                    flow = await hass.config_entries.flow.async_configure(
+                        flow["flow_id"], {"host": "127.0.0.1", "port": port, "max_attempts": 1}
+                    )
+                    result = await hass.config_entries.flow.async_configure(
+                        flow["flow_id"], {"device_1": True, "name_1": "Silent"}
+                    )
+                    self.assertEqual(result["type"], "create_entry")
+                    await asyncio.wait_for(requested.wait(), 1)
+                    entry = hass.config_entries.async_entries("heatmiser_edge")[0]
+                    store = hass.data["heatmiser_edge"][entry.entry_id].stores[1]
+                    async with asyncio.timeout(1):
+                        while store.errors == 0:
+                            await asyncio.sleep(0.005)
+                    elapsed = time.monotonic() - request_at
+                    self.assertGreaterEqual(elapsed, 0.075)
+                    self.assertLess(elapsed, 0.8)
+                    self.assertFalse(store.accessible)
+                finally:
+                    await hass.async_stop(force=True)
+        finally:
+            for writer in clients:
+                writer.close()
+            server.close()
+            await server.wait_closed()
+
     async def test_real_shared_backend_over_tcp(self):
         connections = []
         requests = []
@@ -103,7 +170,11 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         flow["flow_id"], {"next_step_id": "tcp"}
                     )
                     flow = await hass.config_entries.flow.async_configure(
-                        flow["flow_id"], {"host": "test-gateway", "port": 502}
+                        flow["flow_id"], {
+                            "host": "test-gateway", "port": 502, "max_attempts": 3,
+                            "request_interval": 0.002, "response_timeout": 0.2,
+                            "message_spacing": 0.03,
+                        }
                     )
                     self.assertEqual(len(flow["data_schema"].schema), 64)
                     result = await hass.config_entries.flow.async_configure(
@@ -114,6 +185,10 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                     await hass.async_block_till_done(wait_background_tasks=True)
                     entry = hass.config_entries.async_entries("heatmiser_edge")[0]
                     self.assertEqual(entry.state.value, "loaded")
+                    self.assertEqual(connection.for_unit(1).required_timeout, 0.2)
+                    self.assertEqual(connection.for_unit(2).required_timeout, 0.2)
+                    self.assertEqual(connection.for_unit(1).message_spacing, 0.03)
+                    self.assertEqual(connection.for_unit(2).message_spacing, 0.03)
                     registry = dr.async_get(hass)
                     devices = dr.async_entries_for_config_entry(registry, entry.entry_id)
                     self.assertEqual(len(devices), 3)
@@ -133,6 +208,8 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(state.attributes["device_class"], "timestamp")
                         self.assertNotIn(state.state, ("unknown", "unavailable"))
                     gateway = hass.data["heatmiser_edge"][entry.entry_id]
+                    self.assertEqual(gateway.max_attempts, 3)
+                    self.assertEqual(gateway.request_interval, 0.002)
                     gateway_entities = er.async_entries_for_device(registry_entities, gateway_device.id)
                     self.assertEqual(
                         {entity.unique_id for entity in gateway_entities},
@@ -230,8 +307,12 @@ class HomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                         self.assertIsNone(hass.states.get("binary_sensor.offline_accessible"))
                         self.assertIsNone(hass.states.get(error_entities[2].entity_id))
                         self.assertIsNone(registry_entities.async_get(error_entities[2].entity_id))
+                        self.assertIsNone(connection.for_unit(2).required_timeout)
+                        self.assertEqual(connection.for_unit(2).message_spacing, 0)
                         self.assertEqual(factory.call_count, 1)
                         self.assertTrue(await hass.config_entries.async_unload(entry.entry_id))
+                        self.assertIsNone(connection.for_unit(1).required_timeout)
+                        self.assertEqual(connection.for_unit(1).message_spacing, 0)
                         self.assertEqual(await other_unit.read_holding_registers(0, 1), [0])
                         self.assertEqual(len(modbus_connection.async_get_connection_info(hass)), 1)
                     self.assertEqual(modbus_connection.async_get_connection_info(hass), [])

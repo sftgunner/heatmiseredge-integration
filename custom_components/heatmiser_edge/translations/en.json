@@ -26,14 +26,22 @@
         "title": "Modbus TCP connection",
         "data": {
           "host": "Gateway hostname / IP address",
-          "port": "Gateway port"
+          "port": "Gateway port",
+          "max_attempts": "Maximum attempts (including the first)",
+          "request_interval": "Request interval (seconds)",
+          "response_timeout": "Response timeout (seconds)",
+          "message_spacing": "Message spacing (seconds)"
         }
       },
       "serial": {
         "title": "Serial RS-485 connection",
         "description": "Choose a local serial port or an ESPHome serial proxy such as Connect AUX-2. The connection uses 9600 baud, 8 data bits, no parity and 1 stop bit.",
         "data": {
-          "device": "Serial port"
+          "device": "Serial port",
+          "max_attempts": "Maximum attempts (including the first)",
+          "request_interval": "Request interval (seconds)",
+          "response_timeout": "Response timeout (seconds)",
+          "message_spacing": "Message spacing (seconds)"
         }
       },
       "devices": {

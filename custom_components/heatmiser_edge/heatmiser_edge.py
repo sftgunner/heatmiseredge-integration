@@ -7,9 +7,16 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import TypeVar
 
-from modbus_connection import ModbusError, ModbusExceptionError, ModbusProtocolError, ModbusUnit
+from modbus_connection import (
+    ModbusError,
+    ModbusExceptionError,
+    ModbusProtocolError,
+    ModbusTimeoutError,
+    ModbusUnit,
+)
 
 from .const import (
+    DEFAULT_MAX_ATTEMPTS,
     DEVICE_TYPE_THERMOSTAT,
     DEVICE_TYPE_TIMER,
     DOMAIN,
@@ -23,7 +30,16 @@ _T = TypeVar("_T")
 class Gateway:
     """Track requests from this integration on a shared Modbus connection."""
 
-    def __init__(self, host: str, port: int | None, identity: str, request_interval: float = 0) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int | None,
+        identity: str,
+        request_interval: float = 0,
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    ) -> None:
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
         self.host = host
         self.port = port
         self.identity = identity
@@ -35,6 +51,7 @@ class Gateway:
         self.listeners: list[Callable[[], None]] = []
         self.stores: dict[int, heatmiser_edge_register_store] = {}
         self.request_interval = request_interval
+        self.max_attempts = max_attempts
         self._last_request_end: float | None = None
 
     @property
@@ -61,32 +78,40 @@ class Gateway:
         self, store: heatmiser_edge_register_store, operation: Callable[[], Awaitable[_T]]
     ) -> _T:
         async with self.lock:
-            if self._last_request_end is not None:
-                delay = self.request_interval - (time.monotonic() - self._last_request_end)
-                if delay > 0:
-                    await asyncio.sleep(delay)
-            self.sent += 1
-            store.last_sent = datetime.now(timezone.utc)
-            self.notify()
-            store.notify_status()
-            try:
-                result = await operation()
-                self.received += 1
-                store.last_received = datetime.now(timezone.utc)
-                store.set_accessible(True)
-                return result
-            except (OSError, asyncio.TimeoutError, ModbusError) as error:
-                if isinstance(error, ModbusExceptionError):
-                    self.received += 1
-                    store.last_received = datetime.now(timezone.utc)
-                self.errors += 1
-                store.errors += 1
-                store.set_accessible(False)
-                raise
-            finally:
-                self._last_request_end = time.monotonic()
+            attempt = 0
+            while True:
+                attempt += 1
+                if self._last_request_end is not None:
+                    delay = self.request_interval - (time.monotonic() - self._last_request_end)
+                    if delay > 0:
+                        await asyncio.sleep(delay)
+                self.sent += 1
+                store.last_sent = datetime.now(timezone.utc)
                 self.notify()
                 store.notify_status()
+                try:
+                    result = await operation()
+                    self.received += 1
+                    store.last_received = datetime.now(timezone.utc)
+                    store.set_accessible(True)
+                    return result
+                except (OSError, asyncio.TimeoutError, ModbusError) as error:
+                    if isinstance(error, ModbusExceptionError):
+                        self.received += 1
+                        store.last_received = datetime.now(timezone.utc)
+                    self.errors += 1
+                    store.errors += 1
+                    if (
+                        not isinstance(error, (asyncio.TimeoutError, ModbusTimeoutError))
+                        or attempt >= self.max_attempts
+                    ):
+                        store.set_accessible(False)
+                        raise
+                finally:
+                    self._last_request_end = time.monotonic()
+                    self.notify()
+                    store.notify_status()
+
 
 class heatmiser_edge_register_store:
     """Cache registers and communication status for a single Modbus device."""
