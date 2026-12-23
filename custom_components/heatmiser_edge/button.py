@@ -89,6 +89,7 @@ class HeatmiserEdgePingButton(ButtonEntity):
     """Ping a device even when it is inaccessible or not yet identified."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_visible_default = False
     _attr_should_poll = False
 
     def __init__(self, store: heatmiser_edge_register_store):

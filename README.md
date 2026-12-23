@@ -54,16 +54,19 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 - **Temperature Control**: Set target temperature, override, schedule, hold, away, and frost protection modes.
 - **Schedule Editing**: Modify daily schedules and temperature setpoints.
 - **Diagnostics**: The gateway counts this integration's Modbus API requests,
-  completed responses, and errors since it loaded. Each device reports
-  its Modbus device ID, accessibility, and the times of its last API request
-  and completed response. The gateway also exposes each downstream Modbus
-  ID's last received message time and communication error count.
+  completed responses, and errors since it loaded, and reports its configured
+  connection type (Serial or TCP). Serial includes Modbus RTU over a socket.
+  Each device reports its Modbus device ID, accessibility, and the times of its
+  last API request and completed response. The gateway also exposes each
+  downstream Modbus ID's last received message time and communication error count.
   The counters support graphs and long-term statistics. They reset when the
   integration reloads; the reset button also resets the error counters.
   Long-term totals accumulate across these resets.
   Each device also has a diagnostic **Ping** button that remains available
   when it is offline and reads its relay status register. Ping updates the
   communication diagnostics but does not refresh the device's cached values.
+  Ping, code version and raw board temperature are hidden (not disabled) by
+  default for newly registered entities; existing visibility choices are preserved.
   Exception responses count as responses and errors. Requests may be queued
   or retried by the shared connection, so counts and timestamps are not
   necessarily wire-level message counts or times.

@@ -53,7 +53,8 @@ async def async_setup_entry(
                 and entity.unique_id.endswith("_errors") and entity.unique_id not in active_errors):
             registry.async_remove(entity.entity_id)
     async_add_entities(
-        [HeatmiserEdgeGatewayStatistic(gateway, field, label) for field, label in (
+        [HeatmiserEdgeGatewayConnectionType(gateway)]
+        + [HeatmiserEdgeGatewayStatistic(gateway, field, label) for field, label in (
             ("sent", "Messages sent"),
             ("received", "Responses received"),
             ("errors", "Communication errors"),
@@ -75,14 +76,21 @@ async def async_setup_entry(
         ReadableRegisters = []
 
         register_lookup = [
-            {"name": "Code version number", "register": RegisterAddresses[register_store.device_type].CODE_VERSION_NUMBER_RD, "gain": 1, "offset": 0, "units": ""},
+            {
+                "name": "Code version number",
+                "register": RegisterAddresses[register_store.device_type].CODE_VERSION_NUMBER_RD,
+                "gain": 1, "offset": 0, "units": "", "visible": False,
+            },
             {"name": "Time period (current)", "register": RegisterAddresses[register_store.device_type].CURRENT_SCHEDULE_RD, "gain": 1, "offset": 0, "units": ""},
             {"name": "Time period (next scheduled)", "register": RegisterAddresses[register_store.device_type].NEXT_SCHEDULE_RD, "gain": 1, "offset": 0, "units": ""},
         ]
         # Add device specific writable registers
         if register_store.device_type == DEVICE_TYPE_THERMOSTAT:
             register_lookup.append({"name": "Rate of Change", "register": 12, "gain": 1, "offset": 0, "units": "mins per degC"})
-            register_lookup.append({"name": "Board sensor temp (raw)", "register": 14, "gain": 10, "offset": 0, "units": UnitOfTemperature.CELSIUS})
+            register_lookup.append({
+                "name": "Board sensor temp (raw)", "register": 14, "gain": 10,
+                "offset": 0, "units": UnitOfTemperature.CELSIUS, "visible": False,
+            })
             register_lookup.append({"name": "Board sensor temp (calib)", "register": 15, "gain": 10, "offset": 0, "units": UnitOfTemperature.CELSIUS})
         elif register_store.device_type == DEVICE_TYPE_TIMER:
             # No device specific writable registers for the timer
@@ -91,7 +99,10 @@ async def async_setup_entry(
 
 
         for rg in register_lookup:
-            ReadableRegisters.append(HeatmiserEdgeReadableRegisterGeneric(host, port, slave_id, name, register_store, rg["register"], rg["name"], rg["gain"], rg["offset"], rg["units"]))
+            ReadableRegisters.append(HeatmiserEdgeReadableRegisterGeneric(
+                host, port, slave_id, name, register_store, rg["register"], rg["name"],
+                rg["gain"], rg["offset"], rg["units"], visible=rg.get("visible", True),
+            ))
 
         # Add all entities to HA
         async_add_entities(ReadableRegisters)
@@ -99,6 +110,23 @@ async def async_setup_entry(
 
 
     setup_device_entities(config_entry, gateway, create_entities)
+
+
+class HeatmiserEdgeGatewayConnectionType(SensorEntity):
+    """Expose the gateway's configured connection type."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_should_poll = False
+    _attr_name = "Gateway connection type"
+
+    def __init__(self, gateway):
+        self.gateway = gateway
+        self._attr_unique_id = f"{gateway.identity}_connection_type"
+        self._attr_native_value = "Serial" if gateway.port is None else "TCP"
+
+    @property
+    def device_info(self):
+        return DeviceInfo(identifiers={(DOMAIN, self.gateway.identity)})
 
 
 class HeatmiserEdgeGatewayStatistic(SensorEntity):
@@ -240,7 +268,10 @@ class HeatmiserEdgeGatewayDeviceErrors(SensorEntity):
 class HeatmiserEdgeReadableRegisterGeneric(DeviceEntityMixin, SensorEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
-    def __init__(self, host, port, slave_id, name, register_store: heatmiser_edge_register_store, register_id, register_name, gain, offset, units):
+    def __init__(
+        self, host, port, slave_id, name, register_store: heatmiser_edge_register_store,
+        register_id, register_name, gain, offset, units, visible: bool = True,
+    ):
         """Initialize the register write."""
         self._host = host
         self._port = port
@@ -259,6 +290,7 @@ class HeatmiserEdgeReadableRegisterGeneric(DeviceEntityMixin, SensorEntity):
         self._offset = offset
 
         self._attr_native_unit_of_measurement = units
+        self._attr_entity_registry_visible_default = visible
 
 
 
