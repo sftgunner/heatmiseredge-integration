@@ -624,6 +624,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         unit = async_get_unit(hass, entry, params, int(device_id))
         unit.require_timeout(0.1)
         entry.async_on_unload(lambda unit=unit: unit.require_timeout(None))
+        unit.set_message_spacing(0.05)
+        entry.async_on_unload(lambda unit=unit: unit.set_message_spacing(0))
         store = heatmiser_edge_register_store(
             gateway, unit, int(device_id), device["name"], device["identity_host"]
         )
