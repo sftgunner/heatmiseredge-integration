@@ -67,7 +67,7 @@ async def async_setup_entry(
 class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
     """Representation of a Heatmiser Edge thermostat."""
 
-    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
+    _attr_hvac_modes = [HVACMode.HEAT]
     _attr_preset_modes = PRESET_MODES
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
@@ -136,47 +136,24 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
 
     @property
     def hvac_mode(self):
-        """The current mode (heat/off)"""
-        onoff_state = self.register_store.registers[int(ThermostatRegisterAddresses.THERMOSTAT_ON_OFF_MODE)]
-        match onoff_state:
-            case 1:
-                self._hvac_mode = HVACMode.HEAT
-            case 0:
-                self._hvac_mode = HVACMode.OFF
+        """Always return HEAT"""
+        self._hvac_mode = HVACMode.HEAT
         return self._hvac_mode
 
     @property
     def hvac_action(self) -> HVACAction | None:
         """Report heating activity from the thermostat's relay status."""
         relay = self.register_store.registers[int(ThermostatRegisterAddresses.RELAY_STATUS_RD)]
-        if relay == 1:
+        power = self.register_store.registers[int(ThermostatRegisterAddresses.THERMOSTAT_ON_OFF_MODE)]
+        if relay == 1 and power == 1:
             return HVACAction.HEATING
-        if relay == 0:
-            return HVACAction.OFF if self.hvac_mode == HVACMode.OFF else HVACAction.IDLE
+        if relay == 0 and power == 1:
+            return HVACAction.IDLE
+        if power == 0:
+            return HVACAction.OFF
         if relay is not None:
             _LOGGER.warning("Unexpected relay status %s for device %s", relay, self._slave_id)
         return None
-
-    async def async_turn_on(self):
-        """Turn the entity on."""
-        self._attr_hvac_mode = HVACMode.HEAT
-
-
-    async def async_turn_off(self):
-        """Turn the entity off."""
-        self._attr_hvac_mode = HVACMode.Off
-
-    async def async_set_hvac_mode(self,hvac_mode):
-        # Do nothing
-        match hvac_mode:
-            case HVACMode.OFF:
-                OnOffValue = 0
-            case _:
-                OnOffValue = 1
-                
-        await self.register_store.write_register(int(ThermostatRegisterAddresses.THERMOSTAT_ON_OFF_MODE), OnOffValue, True)
-
-        self._hvac_mode = hvac_mode
 
     async def async_set_preset_mode(self, preset_mode):
         """Set new target preset mode."""
