@@ -46,6 +46,50 @@ entry; they are not migrated automatically. Removing entries may remove Home
 Assistant registry customizations and affect automations, so back up your
 configuration first and check entity IDs afterwards.
 
+### Waveshare RS485 TO POE ETH (B)
+
+In VirCom, select the gateway and open **Device Settings**. Choose one of the
+following configurations; Modbus TCP and transparent RTU over TCP use different
+protocols and must match the Home Assistant connection type.
+
+For both configurations, use **TCP Server**, port **502**, baud rate **9600**,
+**8** data bits, **None** parity, **1** stop bit and **None** flow control.
+Set **Virtual Serial** to **Not Use**. The examples use DHCP and a 60-second
+keep-alive, with **Dest. Mode** set to **Dynamic**; use an address appropriate
+for your network. **Register Pkt**, **Restart for no data** and **Enable send
+parameter** are unchecked in both examples.
+
+| VirCom setting | Modbus TCP gateway | Transparent RTU over TCP |
+|---|---|---|
+| Transfer Protocol | `Modbus_TCP Protocol` | `None` |
+| Framing: Max Frame Length | `1300` bytes | `1300` bytes |
+| Framing: Max Interval | `3` ms | `10` ms |
+| Modbus Gateway Type | `Multi-host non-storage type` | `Simple Modbus TCP to RTU` |
+| Enable RS485 Multi-Host | On; maximum wait `288` ms | Off |
+| Enable RS485 bus conflict detection | On; bus idle `20` ms | Off |
+
+The gateway type, multi-host and conflict-detection settings are under
+**More Advanced Settings**. The transparent example shows a `0` ms maximum
+wait and `20` ms bus-idle value, but both corresponding options are disabled.
+With Transfer Protocol `None`, the connection carries raw RTU frames; do not
+interpret the gateway-type label as enabling Modbus TCP conversion.
+
+- **Modbus TCP:** choose **Modbus TCP** in the integration and enter the
+  gateway's hostname or IP address and port `502`.
+- **Transparent RTU over TCP:** choose **Serial (RS-485)** and enter
+  `socket://<gateway-host-or-ip>:502` as the serial port.
+
+The integration's default response timeout is 100 ms, shorter than the
+288 ms maximum wait shown in the Modbus TCP example. If requests queue or
+time out, a longer response timeout may be needed. After saving the advanced
+settings, apply the device settings in VirCom; changing network settings may
+disconnect the gateway.
+
+Reference screenshots: [Modbus TCP settings](documentation/Waveshare_Modbus_TCP_general.png)
+and [advanced settings](documentation/Waveshare_Modbus_TCP_advanced.png);
+[transparent RTU settings](documentation/Waveshare_TCP_to_RTU_general.png)
+and [advanced settings](documentation/Waveshare_TCP_to_RTU_advanced.png).
+
 See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmiser_edge/config_flow.py) for details.
 
 ## Features
