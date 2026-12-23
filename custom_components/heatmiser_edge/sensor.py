@@ -13,6 +13,7 @@ from .heatmiser_edge import *
 from homeassistant.components.sensor import (
     SensorEntity,
     SensorDeviceClass,
+    SensorStateClass,
 )
 from homeassistant.const import (
     ATTR_TEMPERATURE,
@@ -105,6 +106,7 @@ class HeatmiserEdgeGatewayStatistic(SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_should_poll = False
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
     def __init__(self, gateway, field, label):
         self.gateway = gateway
@@ -214,6 +216,7 @@ class HeatmiserEdgeGatewayDeviceErrors(SensorEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_should_poll = False
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
 
     def __init__(self, gateway, store):
         self.gateway = gateway
