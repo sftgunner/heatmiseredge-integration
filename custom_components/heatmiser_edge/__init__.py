@@ -622,6 +622,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         model = "Modbus TCP gateway"
     for device_id, device in entry.data["devices"].items():
         unit = async_get_unit(hass, entry, params, int(device_id))
+        unit.require_timeout(0.1)
+        entry.async_on_unload(lambda unit=unit: unit.require_timeout(None))
         store = heatmiser_edge_register_store(
             gateway, unit, int(device_id), device["name"], device["identity_host"]
         )
