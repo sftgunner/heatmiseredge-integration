@@ -51,7 +51,7 @@ See [`custom_components/heatmiser_edge/config_flow.py`](custom_components/heatmi
 ## Features
 
 - **Thermostat & Timer Support**: Detects device type automatically.
-- **Temperature Control**: Set target temperature, override, schedule, hold, away, and frost protection modes.
+- **Temperature Control**: Set target temperature, override, schedule, hold, away, and frost protection modes. Thermostat heating activity follows the relay status.
 - **Schedule Editing**: Modify daily schedules and temperature setpoints.
 - **Diagnostics**: The gateway counts this integration's Modbus API requests,
   completed responses, and errors since it loaded, and reports its configured

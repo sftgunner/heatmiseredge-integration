@@ -14,6 +14,7 @@ from homeassistant.components.climate import (
     PLATFORM_SCHEMA as CLIMATE_PLATFORM_SCHEMA,
     ClimateEntity,
     ClimateEntityFeature,
+    HVACAction,
     HVACMode,
 )
 from homeassistant.const import (
@@ -143,6 +144,18 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
             case 0:
                 self._hvac_mode = HVACMode.OFF
         return self._hvac_mode
+
+    @property
+    def hvac_action(self) -> HVACAction | None:
+        """Report heating activity from the thermostat's relay status."""
+        relay = self.register_store.registers[int(ThermostatRegisterAddresses.RELAY_STATUS_RD)]
+        if relay == 1:
+            return HVACAction.HEATING
+        if relay == 0:
+            return HVACAction.OFF if self.hvac_mode == HVACMode.OFF else HVACAction.IDLE
+        if relay is not None:
+            _LOGGER.warning("Unexpected relay status %s for device %s", relay, self._slave_id)
+        return None
 
     async def async_turn_on(self):
         """Turn the entity on."""
