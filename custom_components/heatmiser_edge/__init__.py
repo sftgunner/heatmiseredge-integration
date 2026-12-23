@@ -309,8 +309,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 await register_store.write_register(
                     int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE),
                     2,  # Hold mode
-                    refresh_values_after_writing=True
+                    refresh_values_after_writing=False
                 )
+                await register_store.async_refresh_registers({
+                    int(ThermostatRegisterAddresses.HOLDTIME_HOUR_MIN),
+                    int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE),
+                    int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE),
+                })
             except Exception as ex:
                 _LOGGER.error(f"Error boosting thermostat: {ex}")
                 raise
@@ -384,8 +389,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 await register_store.write_register(
                     int(TimerRegisterAddresses.CURRENT_OPERATION_MODE),
                     2,  # Hold mode
-                    refresh_values_after_writing=True
+                    refresh_values_after_writing=False
                 )
+                await register_store.async_refresh_registers({
+                    int(TimerRegisterAddresses.HOLDTIME_HOUR_MIN),
+                    int(TimerRegisterAddresses.TIMER_OUT_FORCE),
+                    int(TimerRegisterAddresses.CURRENT_OPERATION_MODE),
+                })
             except Exception as ex:
                 _LOGGER.error(f"Error boosting timer: {ex}")
                 raise
@@ -457,8 +467,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     await register_store.write_register(
                         int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE),
                         2,
-                        refresh_values_after_writing=True
+                        refresh_values_after_writing=False
                     )
+                    await register_store.async_refresh_registers({
+                        int(ThermostatRegisterAddresses.HOLDTIME_HOUR_MIN),
+                        int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE),
+                        int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE),
+                    })
                 except Exception as ex:
                     _LOGGER.error(f"Error boosting thermostat: {ex}")
                     raise
@@ -491,8 +506,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     await register_store.write_register(
                         int(TimerRegisterAddresses.CURRENT_OPERATION_MODE),
                         2,
-                        refresh_values_after_writing=True
+                        refresh_values_after_writing=False
                     )
+                    await register_store.async_refresh_registers({
+                        int(TimerRegisterAddresses.HOLDTIME_HOUR_MIN),
+                        int(TimerRegisterAddresses.TIMER_OUT_FORCE),
+                        int(TimerRegisterAddresses.CURRENT_OPERATION_MODE),
+                    })
                 except Exception as ex:
                     _LOGGER.error(f"Error boosting timer: {ex}")
                     raise

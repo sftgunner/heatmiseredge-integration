@@ -22,6 +22,7 @@ from .const import (
     DOMAIN,
     RegisterAddresses,
     ThermostatRegisterAddresses,
+    TimerRegisterAddresses,
 )
 
 _T = TypeVar("_T")
@@ -135,6 +136,8 @@ class heatmiser_edge_register_store:
         self._update_listeners: list[Callable[[], None]] = []
         self._status_listeners: list[Callable[[], None]] = []
         self._update_lock = asyncio.Lock()
+        self._refresh_lock = asyncio.Lock()
+        self._register_versions = [0] * len(self.registers)
         self.pending_schedule: dict[int, int] = {}
 
     @property
@@ -155,7 +158,7 @@ class heatmiser_edge_register_store:
     async def write_register(self, register: int, value: int, refresh_values_after_writing: bool) -> None:
         await self.gateway.request(self, lambda: self.unit.write_register(int(register), int(value)))
         if refresh_values_after_writing:
-            await self.async_update()
+            await self.async_refresh_registers({int(register)})
 
     async def write_register_range(self, start_register: int, values: list[int], refresh_values_after_writing: bool) -> None:
         for offset in range(0, len(values), 10):
@@ -163,29 +166,90 @@ class heatmiser_edge_register_store:
                 self, lambda: self.unit.write_registers(int(start_register) + offset, values[offset:offset + 10])
             )
         if refresh_values_after_writing:
-            await self.async_update()
+            await self.async_refresh_registers(set(range(int(start_register), int(start_register) + len(values))))
+
+    async def _read_registers(self, start: int, count: int) -> list[int]:
+        result = await self.gateway.request(
+            self, lambda: self.unit.read_holding_registers(start, count)
+        )
+        if len(result) != count:
+            self.set_accessible(False)
+            self.gateway.errors += 1
+            self.errors += 1
+            self.gateway.notify()
+            self.notify_status()
+            raise ModbusProtocolError(f"Short register response from device {self._slave_id}")
+        return result
+
+    async def async_refresh_registers(self, written: set[int]) -> None:
+        """Read written registers and status registers affected by those writes."""
+        addresses = set(written)
+        if self.device_type in (DEVICE_TYPE_THERMOSTAT, DEVICE_TYPE_TIMER):
+            registers = RegisterAddresses[self.device_type]
+            if registers.DAYLIGHT_SAVING_STATUS in written:
+                addresses.add(int(registers.DAYLIGHT_SAVING_STATUS_RD))
+            if registers.THERMOSTAT_ON_OFF_MODE in written:
+                addresses.update((int(registers.THERMOSTAT_ON_OFF_MODE_RD), int(registers.RELAY_STATUS_RD)))
+            if registers.CURRENT_OPERATION_MODE in written or registers.SCHEDULE_MODE in written:
+                addresses.update((
+                    int(registers.RELAY_STATUS_RD), int(registers.CURRENT_OPERATION_MODE_RD),
+                    int(registers.CURRENT_SCHEDULE_RD), int(registers.NEXT_SCHEDULE_RD),
+                ))
+                if self.device_type == DEVICE_TYPE_THERMOSTAT:
+                    addresses.add(int(ThermostatRegisterAddresses.CURRENT_SETTING_TEMPERATURE_RD))
+            if self.device_type == DEVICE_TYPE_THERMOSTAT:
+                # Each 24-register day has four setpoints at offsets 2, 6, 10 and 14.
+                if written & {
+                    int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE),
+                    int(ThermostatRegisterAddresses.ADVANCED_SET_TEMPERATURE),
+                    int(ThermostatRegisterAddresses.FROST_SET_TEMPERATURE),
+                } or any(
+                    50 <= address < 218 and (address - 50) % 24 in (2, 6, 10, 14)
+                    for address in written
+                ):
+                    addresses.update((
+                        int(ThermostatRegisterAddresses.CURRENT_SETTING_TEMPERATURE_RD),
+                        int(ThermostatRegisterAddresses.RELAY_STATUS_RD),
+                    ))
+            elif int(TimerRegisterAddresses.TIMER_OUT_FORCE) in written:
+                addresses.add(int(TimerRegisterAddresses.RELAY_STATUS_RD))
+
+        async with self._refresh_lock:
+            values = {}
+            for group in (written, addresses - written):
+                remaining = sorted(group)
+                while remaining:
+                    start = remaining.pop(0)
+                    count = 1
+                    while remaining and remaining[0] == start + count and count < 10:
+                        remaining.pop(0)
+                        count += 1
+                    result = await self._read_registers(start, count)
+                    values.update(enumerate(result, start))
+            self.registers = self.registers.copy()
+            for address, value in values.items():
+                if address not in self.pending_schedule:
+                    self.registers[address] = value
+                    self._register_versions[address] += 1
+            if values:
+                self._notify_update_listeners()
 
     async def async_update(self) -> None:
         async with self._update_lock:
             await self._flush_schedule()
+            versions = self._register_versions.copy()
             values = []
             for start in range(0, 218, 10):
                 count = min(10, 218 - start)
-                result = await self.gateway.request(
-                    self, lambda: self.unit.read_holding_registers(start, count)
-                )
-                if len(result) != count:
-                    self.set_accessible(False)
-                    self.gateway.errors += 1
-                    self.errors += 1
-                    self.gateway.notify()
-                    self.notify_status()
-                    raise ModbusProtocolError(f"Short register response from device {self._slave_id}")
-                values.extend(result)
-            self.registers = values
+                values.extend(await self._read_registers(start, count))
+            # Do not let a poll started earlier overwrite a newer targeted read.
+            self.registers = [
+                value if versions[address] == self._register_versions[address] else self.registers[address]
+                for address, value in enumerate(values)
+            ]
             self.device_type = (
                 DEVICE_TYPE_THERMOSTAT
-                if values[int(ThermostatRegisterAddresses.ROOM_TEMPERATURE_RD)] > 1
+                if self.registers[int(ThermostatRegisterAddresses.ROOM_TEMPERATURE_RD)] > 1
                 else DEVICE_TYPE_TIMER
             )
             self._notify_update_listeners()
@@ -217,9 +281,7 @@ class heatmiser_edge_register_store:
     async def async_set_schedule_mode(self, mode: int) -> None:
         """Write a mode immediately without altering schedule registers."""
         async with self._update_lock:
-            await self.write_register(28, mode, False)
-            self.registers[28] = mode
-            self._notify_update_listeners()
+            await self.write_register(28, mode, True)
 
     async def async_update_device_time(self) -> None:
         current_time = time.localtime()

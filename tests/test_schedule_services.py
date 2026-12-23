@@ -183,3 +183,43 @@ class ScheduleServiceTests(unittest.IsolatedAsyncioTestCase):
         await self.call("align_schedule_modes", devices=["1", "2"], mode=1)
         self.assertEqual(self.stores[0].unit.registers[28], 1)
         self.assertFalse(self.stores[0].pending_schedule)
+
+    async def test_register_service_refresh_is_optional_and_targeted(self):
+        store = self.stores[0]
+        with patch.object(store.unit, "read_holding_registers", wraps=store.unit.read_holding_registers) as read:
+            await self.call("write_register", device="1", register=50, value=7)
+            read.assert_not_awaited()
+            self.assertEqual(store.registers[50], 0)
+            await self.call("write_register", device="1", register=50, value=8,
+                            refresh_values_after_writing=True)
+            read.assert_awaited_once_with(50, 1)
+            self.assertEqual(store.registers[50], 8)
+
+    async def test_range_service_refresh_reads_only_written_range(self):
+        store = self.stores[0]
+        with patch.object(store.unit, "read_holding_registers", wraps=store.unit.read_holding_registers) as read:
+            await self.call("write_register_range", device="1", register=50, values="7,30",
+                            refresh_values_after_writing=True)
+            read.assert_awaited_once_with(50, 2)
+        self.assertEqual(store.registers[50:52], [7, 30])
+
+    async def test_boost_services_read_back_all_written_registers(self):
+        store = self.stores[0]
+        for device_type, service, parameters in (
+            (edge.DEVICE_TYPE_THERMOSTAT, "boost_thermostat_heating", {"temperature": 21}),
+            (edge.DEVICE_TYPE_THERMOSTAT, "boost_heatmiser_generic", {"temperature": 21}),
+            (edge.DEVICE_TYPE_TIMER, "boost_timer_output", {"state": True}),
+            (edge.DEVICE_TYPE_TIMER, "boost_heatmiser_generic", {}),
+        ):
+            with self.subTest(service=service, device_type=device_type):
+                store.device_type = device_type
+                with patch.object(store.unit, "read_holding_registers", wraps=store.unit.read_holding_registers) as read:
+                    await self.call(service, device="1", duration_hours=2, **parameters)
+                addresses = {
+                    address
+                    for call in read.await_args_list
+                    for address in range(call.args[0], call.args[0] + call.args[1])
+                }
+                self.assertTrue({32, 33, 37}.issubset(addresses))
+                self.assertLess(len(addresses), 218)
+                self.assertEqual(store.registers[37], 2 << 8)

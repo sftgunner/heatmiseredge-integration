@@ -104,7 +104,10 @@ class HeatmiserEdgeTimer(DeviceEntityMixin, SwitchEntity):
         await self.register_store.write_register(int(TimerRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index("Advance")), False)
         await self.register_store.write_register(int(TimerRegisterAddresses.TIMER_OUT_FORCE), 1, False)
 
-        await self.async_update() # Force an update
+        await self.register_store.async_refresh_registers({
+            int(TimerRegisterAddresses.CURRENT_OPERATION_MODE),
+            int(TimerRegisterAddresses.TIMER_OUT_FORCE),
+        })
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the switch off."""
@@ -113,7 +116,10 @@ class HeatmiserEdgeTimer(DeviceEntityMixin, SwitchEntity):
         await self.register_store.write_register(int(TimerRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index("Advance")), False)
         await self.register_store.write_register(int(TimerRegisterAddresses.TIMER_OUT_FORCE), 0, False)
         
-        await self.async_update() # Force an update
+        await self.register_store.async_refresh_registers({
+            int(TimerRegisterAddresses.CURRENT_OPERATION_MODE),
+            int(TimerRegisterAddresses.TIMER_OUT_FORCE),
+        })
 
     async def async_update(self) -> None:
         """Update the switch state."""

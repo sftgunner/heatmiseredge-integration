@@ -185,6 +185,9 @@ data:
 ```
 
 **Note**: Register writes are restricted to the schedule area (registers 50-217) for safety.
+When refresh is enabled, written registers are read back first, followed by any
+related status registers; the default is to leave cached values unchanged until
+the next regular poll. Entity writes read back their affected registers automatically.
 
 ## Tools
 

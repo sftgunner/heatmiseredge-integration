@@ -189,6 +189,4 @@ class HeatmiserEdgeClearTimePeriodButton(DeviceEntityMixin, ButtonEntity):
     async def async_press(self) -> None:
         """Update the current value."""
         _LOGGER.warning("Attempting to clear time period")
-        await self.register_store.write_register(self._register_id, 24, False)
-
-        self.register_store.registers[self._register_id] = int(24)
+        await self.register_store.write_register(self._register_id, 24, True)

@@ -159,6 +159,4 @@ class HeatmiserEdgeSelectableRegister(DeviceEntityMixin, SelectEntity):
             raise ValueError(f"Invalid option {option}")
         index = self._options.index(option)
 
-        await self.register_store.write_register(self._register_id, int(index), False)
-
-        await self.register_store.async_update()
+        await self.register_store.write_register(self._register_id, int(index), True)

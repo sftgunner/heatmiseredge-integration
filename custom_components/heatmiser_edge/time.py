@@ -157,5 +157,4 @@ class HeatmiserEdgeWritableRegisterTime(DeviceEntityMixin, TimeEntity):
         _LOGGER.warning(f"Attempting to set time to {int(value.hour)}:{int(value.minute)}")
         await self.register_store.write_register(self._register_id, int(value.hour), False)
         await self.register_store.write_register(self._register_id+1, int(value.minute), False)
-
-        self._native_value = value
+        await self.register_store.async_refresh_registers({self._register_id, self._register_id + 1})

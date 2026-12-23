@@ -190,11 +190,7 @@ class HeatmiserEdgeWritableRegisterGeneric(DeviceEntityMixin, NumberEntity):
     async def async_set_native_value(self,value: float) -> None:
         """Update the current value."""
         _LOGGER.warning("Attempting to set native value")
-        await self.register_store.write_register(self._register_id, int(value)*self._gain, False)
-
-        self._native_value = int(value)
-
-        await self.register_store.async_update()  # Force an update to ensure HA shows the correct value
+        await self.register_store.write_register(self._register_id, int(value)*self._gain, True)
 
 
 class HeatmiserEdgeWritableRegisterTemp(DeviceEntityMixin, NumberEntity):
@@ -264,8 +260,4 @@ class HeatmiserEdgeWritableRegisterTemp(DeviceEntityMixin, NumberEntity):
     async def async_set_native_value(self,value: float) -> None:
         """Update the current value."""
         _LOGGER.warning("Attempting to set native value")
-        await self.register_store.write_register(self._register_id, int(value)*10, False)
-
-        self._native_value = int(value)
-
-        await self.register_store.async_update()  # Force an update to ensure HA shows the correct value
+        await self.register_store.write_register(self._register_id, int(value)*10, True)

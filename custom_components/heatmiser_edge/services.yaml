@@ -70,7 +70,7 @@ write_register:
           mode: box
     refresh_values_after_writing:
       name: Refresh values after writing
-      description: Whether to refresh the values from the device after writing (may take a few seconds)
+      description: Whether to read back the written register and related status registers
       required: false
       selector:
         boolean:
@@ -104,7 +104,7 @@ write_register_range:
           autocomplete: "false"
     refresh_values_after_writing:
       name: Refresh values after writing
-      description: Whether to refresh the values from the device after writing (may take a few seconds)
+      description: Whether to read back the written registers and related status registers
       required: false
       selector:
         boolean:

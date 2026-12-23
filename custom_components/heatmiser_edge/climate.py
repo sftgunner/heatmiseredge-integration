@@ -157,11 +157,7 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
 
     async def async_set_preset_mode(self, preset_mode):
         """Set new target preset mode."""
-        await self.register_store.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index(preset_mode)), False)
-
-        self._preset_mode = preset_mode
-
-        await self.async_update() # Force an update
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index(preset_mode)), True)
 
 
     async def async_set_temperature(self, **kwargs: Any) -> None:
@@ -173,12 +169,14 @@ class HeatmiserEdgeThermostat(DeviceEntityMixin, ClimateEntity):
         # This changes the temp until the next scheduled period (same as on device)
 
         await self.register_store.write_register(int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE), int(PRESET_MODES.index("Override")), False)
-        await self.register_store.write_register(int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE), int(temperature)*10, False)
-        await self.register_store.write_register(int(ThermostatRegisterAddresses.ADVANCED_SET_TEMPERATURE), int(temperature)*10, False)
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE), int(temperature * 10), False)
+        await self.register_store.write_register(int(ThermostatRegisterAddresses.ADVANCED_SET_TEMPERATURE), int(temperature * 10), False)
 
-        self._target_temperature = int(temperature)
-
-        await self.async_update() # Force an update
+        await self.register_store.async_refresh_registers({
+            int(ThermostatRegisterAddresses.CURRENT_OPERATION_MODE),
+            int(ThermostatRegisterAddresses.HOLD_SET_TEMPERATURE),
+            int(ThermostatRegisterAddresses.ADVANCED_SET_TEMPERATURE),
+        })
 
     async def async_update(self) -> None:
         await self.register_store.async_update()
